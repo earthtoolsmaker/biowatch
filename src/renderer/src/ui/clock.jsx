@@ -41,6 +41,32 @@ const RING_WIDTH = 4
 const TIME_FILTER_PADDING = 28
 const TIME_LABEL_OFFSET = 16
 
+const activityForRange = (data, species, start, end) =>
+  data.reduce((total, row) => {
+    const hour = row.hour
+    const inRange = start < end ? hour >= start && hour < end : hour >= start || hour < end
+    return total + (inRange ? Number(row[species] || 0) : 0)
+  }, 0)
+
+const solarAreaTitle = (key, activityData, selectedSpecies) => {
+  const { start, end } = SOLAR_DAY_PERIOD_PRESETS[key].range
+  const counts = selectedSpecies.map(({ scientificName }) =>
+    `${scientificName}: ${activityForRange(activityData || [], scientificName, start, end)}`
+  )
+  return `${SOLAR_DAY_PERIOD_PRESETS[key].label} — ${counts.join(', ')}`
+}
+
+const ExactActivityDot = ({ cx, cy, payload, dataKey, stroke }) => {
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null
+  const hour = payload?.hour
+  const value = payload?.[dataKey] ?? 0
+  return (
+    <circle cx={cx} cy={cy} r={5} fill={stroke} stroke="var(--color-card)" strokeWidth={1}>
+      <title>{`Hour ${hour}:00 — ${dataKey}: ${value}`}</title>
+    </circle>
+  )
+}
+
 // Shared pointer/keyboard behavior for the polar sectors and line-chart bands.
 const solarAreaProps = (key, selection, onChange) => ({
   role: 'button',
@@ -68,7 +94,10 @@ const CircularTimeFilter = ({
   radius = DEFAULT_CLOCK_RADIUS,
   timeMode = 'clock',
   periodSelection,
-  onPeriodSelectionChange
+  onPeriodSelectionChange,
+  activityData = [],
+  selectedSpecies = [],
+  showExactValues = false
 }) => {
   const [isDraggingStart, setIsDraggingStart] = useState(false)
   const [isDraggingEnd, setIsDraggingEnd] = useState(false)
@@ -232,7 +261,7 @@ const CircularTimeFilter = ({
                       d={sectorPath(start, end, radius, center)}
                       {...solarAreaProps(key, periodSelection, onPeriodSelectionChange)}
                     >
-                      <title>{SOLAR_DAY_PERIOD_PRESETS[key].label}</title>
+                      <title>{showExactValues ? solarAreaTitle(key, activityData, selectedSpecies) : SOLAR_DAY_PERIOD_PRESETS[key].label}</title>
                     </path>
                   ))}
               </g>
@@ -391,7 +420,9 @@ const DailyActivityRadar = ({
   activityData,
   selectedSpecies,
   palette,
-  radius = DEFAULT_CLOCK_RADIUS
+  radius = DEFAULT_CLOCK_RADIUS,
+  showExactValues = false,
+  timeMode = 'clock'
 }) => {
   const chartRef = useRef(null)
 
@@ -433,7 +464,7 @@ const DailyActivityRadar = ({
                 stroke={palette[index % palette.length]}
                 fill={palette[index % palette.length]}
                 fillOpacity={0.1}
-                dot={false}
+                dot={showExactValues && timeMode === 'clock' ? <ExactActivityDot /> : false}
                 activeDot={{ r: 5 }}
               />
             ))}
@@ -481,7 +512,8 @@ const DailyActivityLine = ({
   showTrackStrip = true,
   timeMode = 'clock',
   periodSelection,
-  onPeriodSelectionChange
+  onPeriodSelectionChange,
+  showExactValues = false
 }) => {
   const hasSingleBand = selectedRanges.length === 1
   const isWrapBand = hasSingleBand && bandWraps(selectedRanges[0])
@@ -676,7 +708,7 @@ const DailyActivityLine = ({
                         height={height}
                         {...solarAreaProps(key, periodSelection, onPeriodSelectionChange)}
                       >
-                        <title>{SOLAR_DAY_PERIOD_PRESETS[key].label}</title>
+                        <title>{showExactValues ? solarAreaTitle(key, activityData, selectedSpecies) : SOLAR_DAY_PERIOD_PRESETS[key].label}</title>
                       </rect>
                     )}
                   />
@@ -700,7 +732,7 @@ const DailyActivityLine = ({
                 dataKey={species.scientificName}
                 stroke={palette[index % palette.length]}
                 strokeWidth={1.5}
-                dot={false}
+                dot={showExactValues && timeMode === 'clock' ? <ExactActivityDot /> : false}
                 isAnimationActive={false}
               />
             ))}
@@ -755,6 +787,7 @@ const DailyActivityPolar = ({
   selectedSpecies,
   palette,
   timeMode = 'clock',
+  showExactValues = false,
   ...filterProps
 }) => {
   const containerRef = useRef(null)
@@ -782,9 +815,18 @@ const DailyActivityPolar = ({
             selectedSpecies={selectedSpecies}
             palette={palette}
             radius={radius}
+            showExactValues={showExactValues}
+            timeMode={timeMode}
           />
           <div className="absolute inset-0">
-            <CircularTimeFilter {...filterProps} timeMode={timeMode} radius={radius} />
+            <CircularTimeFilter
+              {...filterProps}
+              timeMode={timeMode}
+              radius={radius}
+              activityData={activityData}
+              selectedSpecies={selectedSpecies}
+              showExactValues={showExactValues}
+            />
           </div>
         </>
       )}

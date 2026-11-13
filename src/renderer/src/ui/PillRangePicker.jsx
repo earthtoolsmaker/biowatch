@@ -54,7 +54,7 @@ const formatPillDate = (d) =>
  * `onPick(side, day)` right away and the popup stays open so the other
  * end can be adjusted too (Esc / click outside closes it).
  */
-const PillRangePicker = ({ range, fullExtent, onPick, muted }) => {
+const PillRangePicker = ({ range, fullExtent, onPick, muted, label }) => {
   const [open, setOpen] = useState(false)
   const [start, end] = range
 
@@ -105,15 +105,13 @@ const PillRangePicker = ({ range, fullExtent, onPick, muted }) => {
           onMouseDown={(e) => e.stopPropagation()}
           className={`pointer-events-auto cursor-pointer rounded-full px-1 -mx-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-blue-400 ${
             muted
-              ? 'hover:bg-slate-200/70 hover:text-blue-700 dark:hover:bg-slate-500/30 dark:hover:text-blue-300'
+              ? 'hover:bg-slate-200/70 dark:hover:bg-slate-500/30'
               : 'hover:bg-blue-200/70 dark:hover:bg-blue-500/30'
           } ${open ? (muted ? 'bg-slate-200/70 dark:bg-slate-500/30' : 'bg-blue-200/70 dark:bg-blue-500/30') : ''}`}
           aria-label="Change date range"
           title="Change date range"
         >
-          {formatPillDate(start)}
-          {' → '}
-          {formatPillDate(end)}
+          {label ?? `${formatPillDate(start)} → ${formatPillDate(end)}`}
         </button>
       </Popover.Trigger>
       <Popover.Portal>

@@ -110,7 +110,7 @@ export default function TimelineExpandedModal({
         <div className="px-5 pt-4 pb-3 flex items-center gap-4 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">Over time</h2>
           <ControlGroup label="Measure">
-            <AnalysisMetricToggle value={metric} onChange={setMetric} boxed />
+            <AnalysisMetricToggle value={metric} onChange={setMetric} />
           </ControlGroup>
           <div className="w-px h-5 bg-border" aria-hidden="true" />
           <ControlGroup label="Show as">

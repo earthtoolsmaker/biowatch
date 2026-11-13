@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import 'leaflet.heat'
 import { hexbin as d3Hexbin } from 'd3-hexbin'
-import { MapPin } from 'lucide-react'
+import { MapPin, Maximize2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -21,24 +21,14 @@ import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import ExploreMapContextMenu from './ui/ExploreMapContextMenu'
 import DailyActivityPanel from './ui/DailyActivityPanel'
-import {
-  arcToRanges,
-  chipsToRanges,
-  DAY_PERIOD_ORDER,
-  DAY_PERIOD_PRESETS,
-  formatRange,
-  mergeChipRanges
-} from './utils/dayPeriods'
+import { arcToRanges, chipsToRanges, mergeChipRanges } from './utils/dayPeriods'
 import HideLeafletAttribution from './ui/HideLeafletAttribution'
 import MarkerHoverCard from './ui/MarkerHoverCard'
 import PlaceholderMap from './ui/PlaceholderMap'
 import { SequenceGapSlider } from './ui/SequenceGapSlider'
-import FilterChartsToggle from './ui/FilterChartsToggle'
-import ViewModeToggle from './ui/ViewModeToggle'
 import MapEncodingToggle from './ui/MapEncodingToggle'
 import MapDensityLegend from './ui/MapDensityLegend'
 import ComparativeMapLayer from './ui/ComparativeMapLayer'
-import AreaFilterControl from './ui/AreaFilterControl'
 import { resolveComparativeMode, resolveMapEncoding } from './utils/comparativeDensity'
 import {
   DEFAULT_DENSITY_SCALE,
@@ -47,11 +37,13 @@ import {
   scaleToHeatGradient
 } from './utils/densityScales'
 import ThumbnailBboxToggle from './ui/ThumbnailBboxToggle'
-import SpeciesRailToggle from './ui/SpeciesRailToggle'
-import SelectedSpeciesChips from './ui/SelectedSpeciesChips'
+import ExploreLayoutPreview from './ui/ExploreLayoutPreview'
+import ExploreResizeHandle from './ui/ExploreResizeHandle'
+import ExploreFilters from './ui/ExploreFilters'
+import AreaFilterControl from './ui/AreaFilterControl'
 import Gallery from './media/Gallery'
 import { useIsLgUp } from './hooks/useIsLgUp'
-import { getAvailableViewModes, clampViewMode, initialViewMode } from './utils/viewLayout'
+import { clampViewMode, initialViewMode } from './utils/viewLayout'
 import SpeciesDistribution from './ui/speciesDistribution'
 import TimelineChart from './ui/timeseries'
 import TimelineExpandedModal from './ui/TimelineExpandedModal'
@@ -66,6 +58,9 @@ import { useAreaFilter } from './hooks/useAreaFilter'
 import { useTimeFilter } from './hooks/useTimeFilter'
 import { useExploreMetric } from './hooks/useExploreMetric'
 import AnalysisMetricToggle from './ui/AnalysisMetricToggle'
+import TimeModeToggle from './ui/TimeModeToggle'
+import ChartShapeToggle from './ui/chartShapeToggle'
+import { ViewSettings, SettingsSection, SettingsField } from './ui/ViewSettings'
 import { aggregateAnalysisLocations } from './utils/analysisMetric'
 import { NORMALIZATION_RAI_100 } from '../../shared/analysisMetric.js'
 
@@ -118,6 +113,9 @@ function MapContextMenuController({ onContextMenu, mapRef }) {
   })
   useEffect(() => {
     mapRef.current = map
+    return () => {
+      if (mapRef.current === map) mapRef.current = null
+    }
   }, [map, mapRef])
   return null
 }
@@ -512,6 +510,7 @@ const SpeciesMap = ({
   scientificToCommon,
   areaFilter,
   onApplyAreaFilter,
+  mapRef,
   metric
 }) => {
   // Persist map layer selection per study
@@ -575,7 +574,6 @@ const SpeciesMap = ({
   const heatGradient = useMemo(() => scaleToHeatGradient(densityStops), [densityStops])
 
   // Right-click context menu for "Save map as PNG…"
-  const mapRef = useRef(null)
   const [contextMenu, setContextMenu] = useState(null)
 
   const handleSavePng = useCallback(async () => {
@@ -623,7 +621,7 @@ const SpeciesMap = ({
         description: error.message
       })
     }
-  }, [studyId, studyName])
+  }, [studyId, studyName, mapRef])
   // Builds the 'composition' marker: a Leaflet icon (SVG → base64 data URL)
   // whose slices are each selected species' share of `counts` (a
   // { scientificName: count } map for one location, or the combined counts of a
@@ -849,7 +847,7 @@ const SpeciesMap = ({
         west: bounds.getWest()
       })
     },
-    [onApplyAreaFilter]
+    [onApplyAreaFilter, mapRef]
   )
 
   // PieChartMarker. Hovering opens the shared composition card (HoverCardOverlay)
@@ -1241,7 +1239,7 @@ const palette = [
   'hsl(27 87% 67%)'
 ]
 
-export default function Explore({ studyData, studyId }) {
+export default function Explore({ studyData, studyId, settingsContainer, onCloseSettings }) {
   const { id } = useParams()
   const actualStudyId = studyId || id // Use passed studyId or from params
 
@@ -1289,49 +1287,27 @@ export default function Explore({ studyData, studyId }) {
     return timeRange.ranges.length ? timeRange.ranges : [{ start: 0, end: 24 }]
   }, [chipSelection, timeRange, timeMode])
 
-  const hasDateFilter = useMemo(() => !!(dateRange[0] && dateRange[1]), [dateRange])
-  const isFiltering = useMemo(
-    () => timeRange.ranges.length > 0 || hasDateFilter,
-    [timeRange, hasDateFilter]
-  )
-
-  const dayFilterLabel = useMemo(() => {
-    if (timeRange.ranges.length === 0) return null
-    if (chipSelection.size > 0) {
-      return DAY_PERIOD_ORDER.filter((k) => chipSelection.has(k))
-        .map((k) => DAY_PERIOD_PRESETS[k].label)
-        .join(', ')
-    }
-    return timeRange.ranges.map(formatRange).join(', ')
-  }, [timeRange, chipSelection])
-  const dateFilterLabel = useMemo(() => {
-    if (!hasDateFilter) return null
-    const fmt = (d) =>
-      d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-    return `${fmt(dateRange[0])} → ${fmt(dateRange[1])}`
-  }, [hasDateFilter, dateRange])
   const { areaFilter, setAreaFilter } = useAreaFilter(actualStudyId)
-  const areaFilterLabel = useMemo(() => {
-    if (!areaFilter) return null
-    const lat = (v) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? 'N' : 'S'}`
-    const lng = (v) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? 'E' : 'W'}`
-    return `${lat(areaFilter.south)}–${lat(areaFilter.north)}, ${lng(areaFilter.west)}–${lng(areaFilter.east)}`
-  }, [areaFilter])
-  const isFilteringWithArea = isFiltering || !!areaFilter
-  const handleResetFilters = useCallback(() => {
-    setChipSelection(new Set())
-    setDateRange([null, null])
-    setAreaFilter(null)
-  }, [setDateRange, setAreaFilter, setChipSelection])
+  const mapRef = useRef(null)
+  const applyCurrentMapArea = useCallback(() => {
+    const bounds = mapRef.current?.getBounds()
+    if (!bounds) return
+    setAreaFilter({
+      north: bounds.getNorth(),
+      south: bounds.getSouth(),
+      east: bounds.getEast(),
+      west: bounds.getWest()
+    })
+  }, [setAreaFilter])
   const { importStatus } = useImportStatus(actualStudyId, 5000)
   const { sequenceGap, setSequenceGap } = useSequenceGap(actualStudyId)
   const { metric, setMetric } = useExploreMetric(actualStudyId)
-  const { showFilterCharts } = useShowFilterCharts(actualStudyId)
+  const { showFilterCharts, setShowFilterCharts } = useShowFilterCharts(actualStudyId)
   const [timelineExpanded, setTimelineExpanded] = useState(false)
   const [timelineChartType, setTimelineChartType] = useState('line')
   const closeTimelineExpanded = useCallback(() => setTimelineExpanded(false), [])
 
-  // Explore view toggle: 'map' | 'gallery' | 'both' (not persisted). 'both' is
+  // Explore layout: 'map' | 'gallery' | 'both' (not persisted). 'both' is
   // only available at lg+; clamp to 'map' if the window is narrower so a stale
   // 'both' selection can't render off-breakpoint.
   const isLgUp = useIsLgUp()
@@ -1340,12 +1316,70 @@ export default function Explore({ studyData, studyId }) {
   // before its effect runs (desktop-first), so the wide default holds on mount.
   const [viewModeRaw, setViewMode] = useState(() => initialViewMode(deepLinkView, isLgUp))
   const viewMode = clampViewMode(viewModeRaw, isLgUp)
-  // Memoized so ViewModeToggle gets a stable `modes` identity — otherwise its
-  // ResizeObserver effect tears down and re-subscribes on every Explore render.
-  const availableViewModes = useMemo(() => getAvailableViewModes(isLgUp), [isLgUp])
   const showMap = viewMode === 'map' || viewMode === 'both'
   const showGallery = viewMode === 'gallery' || viewMode === 'both'
   const isBoth = viewMode === 'both'
+  // Sizes belong to the live layout only; the settings preview shares visibility, not proportions.
+  const [railWidth, setRailWidth] = useState(280)
+  const [mapShare, setMapShare] = useState(0.5)
+  const [timeHeight, setTimeHeight] = useState(240)
+
+  const resizeSpecies = ({ before, after, delta }) => {
+    // The collapsed map shares this boundary with Species: restoring it wins.
+    if (!showMap && delta >= 8) {
+      setMapShare(0.5)
+      setViewMode('both')
+      return false
+    }
+    if (!railVisible) {
+      if (delta < 8) return
+      setRailWidth(Math.min(Math.max(160, delta), Math.max(160, before + after - 256)))
+      setRailVisible(true)
+      return
+    }
+    const width = before + delta
+    if (width < 160) {
+      setRailVisible(false)
+      setRailWidth(280)
+      return false
+    }
+    setRailWidth(Math.min(width, Math.max(160, before + after - 240)))
+  }
+  const resizeMain = ({ before, after, delta, vertical }) => {
+    const minimum = vertical ? 120 : 200
+    if (!isBoth) {
+      const restoredSize = showMap ? -delta : delta
+      if (restoredSize < 8) return
+      const available = before + after - 16
+      if (available < minimum * 2) return
+      const size = Math.min(Math.max(minimum, restoredSize), available - minimum)
+      setMapShare(showMap ? 1 - size / available : size / available)
+      setViewMode('both')
+      return
+    }
+    if (before + delta < minimum || after - delta < minimum) {
+      setViewMode(before + delta < minimum ? 'gallery' : 'map')
+      setMapShare(0.5)
+      return false
+    }
+    setMapShare((before + delta) / (before + after))
+  }
+  const resizeTime = ({ before, after, delta }) => {
+    if (!showFilterCharts) {
+      if (-delta < 8) return
+      setTimeHeight(Math.min(Math.max(96, -delta), Math.max(96, before + after - 136)))
+      setShowFilterCharts(true)
+      return
+    }
+    const height = after - delta
+    if (height < 96) {
+      setShowFilterCharts(false)
+      setTimeHeight(240)
+      return false
+    }
+    // At least one main view must remain usable, just as in the settings preview.
+    setTimeHeight(Math.min(height, Math.max(96, before + after - 120)))
+  }
   // The map stays mounted across single-view swaps (opacity-toggled) so its
   // zoom/pan persists and it doesn't re-init; the gallery mounts on demand and
   // fades in/out so Map↔Gallery cross-fades in place.
@@ -1364,7 +1398,7 @@ export default function Explore({ studyData, studyId }) {
   // lg+, hidden below) and re-applies that default whenever the breakpoint is
   // crossed; manual toggles in between are kept. At lg+ the rail docks inline;
   // below lg it slides over the content. When hidden, SelectedSpeciesChips
-  // keeps the legend/selection visible in the control bar.
+  // keeps the legend/selection visible above the content.
   // Deep-link (?species) opens with the rail hidden; otherwise default by size.
   const [railVisible, setRailVisible] = useState(deepLinkSpecies ? false : isLgUp)
   // Re-apply the size default only when the breakpoint actually changes value —
@@ -1638,6 +1672,8 @@ export default function Explore({ studyData, studyId }) {
   // A floating camera clock can populate daily activity without an absolute
   // timeline. Keep its chart (and strict-mode explanations) reachable too.
   const hasActivityCharts = hasTemporalData || dailyActivityData?.length > 0
+  const timeChartsAvailable =
+    hasActivityCharts || timeseriesQueryData === undefined || dailyActivityData === undefined
   useEffect(() => {
     if (speciesInitialized && hasActivityCharts) setFilterRowTransitionsEnabled(true)
   }, [speciesInitialized, hasActivityCharts])
@@ -1704,121 +1740,130 @@ export default function Explore({ studyData, studyId }) {
   )
 
   return (
-    <div className="px-4 flex flex-col h-full">
+    <div className="px-4 pt-3 flex flex-col h-full min-h-0">
+      <ViewSettings container={settingsContainer} onClose={onCloseSettings}>
+        <SettingsSection title="Display">
+          <SettingsField
+            label="Layout"
+            description={`Click an area to show or hide it. Drag gaps to resize, or pull a collapsed edge inward to restore it. Shrinking an area hides it. Map or Gallery must stay visible.${
+              !isLgUp ? ' On smaller screens, choose Map or Gallery.' : ''
+            }${!timeChartsAvailable ? ' No timestamped data available for the time charts.' : ''}`}
+          >
+            <ExploreLayoutPreview
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
+              canShowBoth={isLgUp}
+              showSpecies={railVisible}
+              onToggleSpecies={() => setRailVisible((visible) => !visible)}
+              showTime={showFilterCharts}
+              onToggleTime={() => setShowFilterCharts((visible) => !visible)}
+              timeAvailable={timeChartsAvailable}
+            />
+          </SettingsField>
+        </SettingsSection>
+        <SettingsSection title="Analysis">
+          <AnalysisMetricToggle value={metric} onChange={setMetric} stacked />
+          {sequenceGap !== undefined && (
+            <SettingsField
+              label="Sequence grouping"
+              description="Groups photos and videos within the selected interval into sequences, generating new event IDs. Off preserves the imported event groupings."
+            >
+              <SequenceGapSlider value={sequenceGap} onChange={setSequenceGap} variant="compact" />
+            </SettingsField>
+          )}
+        </SettingsSection>
+        <SettingsSection title="Daily activity">
+          <SettingsField
+            label="Time basis"
+            inline
+            description="Solar aligns activity with sunrise and sunset. Clock uses each camera’s local time."
+          >
+            <TimeModeToggle mode={timeMode} onChange={setTimeMode} size="small" />
+          </SettingsField>
+          <SettingsField label="Time chart" inline>
+            <ChartShapeToggle value={chartShape} onChange={setChartShape} size="small" />
+          </SettingsField>
+        </SettingsSection>
+        {showGallery && <ThumbnailBboxToggle studyId={actualStudyId} settingsSection />}
+      </ViewSettings>
       {speciesDistributionError ? (
         <div className="text-red-500 py-4 dark:text-red-400">
           Error: {speciesDistributionError.message}
         </div>
       ) : (
-        <div className="flex flex-col h-full">
-          {/* Top control bar — gap slider + view toggle + filter toggles.
-              Lifted out of the right rail so the controls apply visibly to
-              whatever the main pane shows (map, gallery, or both). */}
-          {/* Control bar renders immediately — it only needs local view state
-              and the fast per-study sequence-gap setting, NOT the heavy
-              species-distribution query. Gating it on speciesInitialized made
-              the whole bar (incl. the view toggle) wait seconds on large
-              surveys. Each control self-gates on just what it needs.
+        <div className="relative flex flex-col flex-1 min-h-0">
+          <ExploreFilters
+            dateRange={dateRange}
+            fullExtent={fullExtent}
+            setDateRange={setDateRange}
+            timeMode={timeMode}
+            setTimeMode={setTimeMode}
+            timeRange={timeRange}
+            visualRanges={visualRanges}
+            chipSelection={chipSelection}
+            setChipSelection={setChipSelection}
+            onRangesChange={setHourRanges}
+            areaFilter={areaFilter}
+            canApplyArea={showMap && deploymentLocations?.length > 0 && heatmapStatus !== 'noData'}
+            onApplyArea={applyCurrentMapArea}
+            onClearArea={() => setAreaFilter(null)}
+            selectedSpecies={selectedSpecies}
+            palette={palette}
+            scientificToCommon={scientificToCommon}
+            studyId={actualStudyId}
+            onOpenSpecies={() => setRailVisible(true)}
+            onRemoveSpecies={(name) =>
+              handleSpeciesChange(selectedSpecies.filter((s) => s.scientificName !== name))
+            }
+          />
 
-              Mirrors the content row below (flex-1 main pane + w-xs rail with
-              gap-4) so the two zones line up vertically: the view cluster sits
-              over the map/gallery, and the data+filters group sits over the
-              species rail. */}
-          <div className="flex items-center gap-4 h-10 flex-shrink-0 mb-2">
-            {/* View cluster — aligns with the map/gallery pane. The bbox toggle
-                is a gallery display option, separated from the view selector by
-                a divider so it doesn't read as a fourth segment. It only shows
-                in gallery/both and self-hides for studies without bounding
-                boxes. */}
-            <div className="flex-1 min-w-0 flex items-center gap-2">
-              <ViewModeToggle value={viewMode} modes={availableViewModes} onChange={setViewMode} />
-              {showGallery && <ThumbnailBboxToggle studyId={actualStudyId} leadingDivider />}
-              {/* When the rail is hidden, keep the legend/selection visible.
-                  Compact (count pill) below lg, removable chips at lg+. */}
-              {!railVisible && (
-                <>
-                  <div className="h-5 w-px bg-border flex-shrink-0" aria-hidden="true" />
-                  <SelectedSpeciesChips
-                    selectedSpecies={selectedSpecies}
-                    palette={palette}
-                    scientificToCommon={scientificToCommon}
-                    studyId={actualStudyId}
-                    compact={!isLgUp}
-                    onOpen={() => setRailVisible(true)}
-                    onRemove={(name) =>
-                      handleSpeciesChange(selectedSpecies.filter((s) => s.scientificName !== name))
-                    }
-                  />
-                </>
-              )}
-            </div>
-
-            {/* Data + filters — same w-xs width as the species rail below, so
-                the gap slider's icon lines up with the species panel. The
-                slider's compact variant is flex-1 and fills the leftover width
-                beside the filter toggle. The filter toggle keeps to the right
-                even before the slider's gap value has loaded. */}
-            <div className="w-sm max-w-[48vw] flex-shrink-0 flex items-center gap-2">
-              <AnalysisMetricToggle value={metric} onChange={setMetric} />
-              {sequenceGap !== undefined && (
-                <SequenceGapSlider
-                  value={sequenceGap}
-                  onChange={setSequenceGap}
-                  variant="compact"
-                />
-              )}
-              <div className="ml-auto flex items-center gap-1">
-                <FilterChartsToggle
-                  studyId={actualStudyId}
-                  hasTemporalData={
-                    hasActivityCharts ||
-                    timeseriesQueryData === undefined ||
-                    dailyActivityData === undefined
-                  }
-                  isFiltering={isFilteringWithArea}
-                  dayFilterLabel={dayFilterLabel}
-                  dateFilterLabel={dateFilterLabel}
-                  areaFilterLabel={areaFilterLabel}
-                  onResetFilters={handleResetFilters}
-                />
-                <SpeciesRailToggle
-                  visible={railVisible}
-                  onToggle={() => setRailVisible((v) => !v)}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Content row — main pane (map / gallery / both) + species rail.
-              `relative` anchors the below-lg slide-over rail. No gap here: the
-              docked rail supplies its own (animated) left margin so there's no
-              dangling gap when it collapses to zero width. */}
+          {/* Visible handles occupy section gaps; collapsed handles extend into the outer gutters. */}
           <div className="flex flex-row flex-1 min-h-0 relative">
-            {/* Main pane. Single views (map/gallery) share one grid cell so
-                they overlap and cross-fade in place; 'both' switches to a flex
-                row that stacks on lg–xl and sits side-by-side at 2xl+. The map
-                stays mounted across single-view swaps (opacity-toggled) to keep
-                its zoom/pan and avoid a re-init flash; the gallery fades in/out
-                via useFadePresence. */}
-            <div
-              className={`relative h-full flex-1 min-w-0 ${
-                isBoth ? 'flex flex-col 2xl:flex-row gap-4' : 'grid grid-cols-1 grid-rows-1'
-              }`}
-            >
-              {/* Map — kept mounted (data permitting) so its state persists. */}
-              {deploymentLocations &&
-                deploymentLocations.length > 0 &&
-                heatmapStatus !== 'noData' && (
-                  <div
-                    className={`min-h-0 min-w-0 transition-opacity duration-200 motion-reduce:transition-none ${
-                      isBoth ? 'h-full flex-1' : 'h-full w-full col-start-1 row-start-1'
-                    } ${showMap ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
-                    aria-hidden={!showMap}
-                  >
-                    {/* Render SpeciesMap as soon as `deploymentLocations` arrives
-                        (~ms), so the user sees clustered gray dots at the camera
-                        locations while the heavy heatmap query resolves. The map
-                        upgrades to pies when heatmapData lands. */}
+            {isLgUp && (
+              <div
+                className="h-full flex-shrink-0 overflow-hidden"
+                style={{ width: railVisible ? railWidth : 0 }}
+                aria-hidden={!railVisible}
+                inert={!railVisible}
+              >
+                <div className="h-full w-full flex flex-col gap-2 min-h-0">
+                  {speciesRail && <div className="flex-1 min-h-0">{speciesRail}</div>}
+                </div>
+              </div>
+            )}
+            {isLgUp && (
+              <ExploreResizeHandle
+                label={
+                  !showMap
+                    ? 'Restore map section'
+                    : railVisible
+                      ? 'Resize species section'
+                      : 'Restore species section'
+                }
+                onResize={resizeSpecies}
+                className={`h-full cursor-col-resize z-[1100] ${
+                  railVisible ? 'w-4' : 'absolute -left-4 top-0 w-4'
+                }`}
+              />
+            )}
+
+            {/* Single views overlap absolutely for cross-fades; 'both' uses the
+                responsive flex direction for sizing and restoring collapsed edges.
+                The map stays mounted to preserve zoom/pan; the gallery fades
+                in/out via useFadePresence. */}
+            <div className="relative h-full flex-1 min-w-0 flex flex-col 2xl:flex-row">
+              {/* Keep the map's wrapper and instance stable while resizing and toggling views. */}
+              <div
+                className={`min-h-0 min-w-0 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none ${
+                  isBoth ? 'basis-0' : 'absolute inset-0'
+                } ${showMap ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                style={isBoth ? { flexGrow: galleryReady ? mapShare : 1 } : undefined}
+                aria-hidden={!showMap}
+                inert={!showMap}
+              >
+                {deploymentLocations &&
+                  deploymentLocations.length > 0 &&
+                  heatmapStatus !== 'noData' && (
                     <SpeciesMap
                       deploymentLocations={deploymentLocations}
                       heatmapData={heatmapStatus === 'hasData' ? heatmapData : null}
@@ -1830,18 +1875,11 @@ export default function Explore({ studyData, studyId }) {
                       scientificToCommon={scientificToCommon}
                       areaFilter={areaFilter}
                       onApplyAreaFilter={setAreaFilter}
+                      mapRef={mapRef}
                       metric={metric}
                     />
-                  </div>
-                )}
-              {/* PlaceholderMap only shows when we have deployment locations but
-                  the heatmap explicitly came back empty. */}
-              {heatmapStatus === 'noData' && !isHeatmapLoading && showMap && (
-                <div
-                  className={`min-h-0 min-w-0 ${
-                    isBoth ? 'h-full flex-1' : 'h-full w-full col-start-1 row-start-1'
-                  }`}
-                >
+                  )}
+                {heatmapStatus === 'noData' && !isHeatmapLoading && showMap && (
                   <PlaceholderMap
                     title="No Species Location Data"
                     description="Select species from the list and set up deployment coordinates in the Deployments tab to view the species distribution map."
@@ -1850,7 +1888,31 @@ export default function Explore({ studyData, studyId }) {
                     icon={MapPin}
                     studyId={actualStudyId}
                   />
-                </div>
+                )}
+              </div>
+              {isLgUp && (
+                <ExploreResizeHandle
+                  direction="auto"
+                  label={
+                    isBoth
+                      ? 'Resize map and gallery sections'
+                      : showMap
+                        ? 'Restore gallery section'
+                        : 'Restore map section'
+                  }
+                  onResize={resizeMain}
+                  collapsedBefore={!showMap}
+                  collapsedAfter={!showGallery}
+                  className={`z-[1200] cursor-row-resize 2xl:cursor-col-resize ${
+                    isBoth
+                      ? galleryReady
+                        ? 'h-4 w-full 2xl:h-full 2xl:w-4'
+                        : 'absolute h-0 w-0 pointer-events-none'
+                      : showMap
+                        ? 'absolute -bottom-4 right-0 h-4 w-full 2xl:bottom-0 2xl:-right-4 2xl:h-full 2xl:w-4'
+                        : 'absolute -top-3 left-0 h-3 w-full 2xl:top-0 2xl:-left-4 2xl:h-full 2xl:w-4'
+                  }`}
+                />
               )}
               {/* Gallery — mounts on demand, fades in/out for the cross-fade.
                   In 'both', while its first page is still loading it sits out of
@@ -1865,13 +1927,16 @@ export default function Explore({ studyData, studyId }) {
                       className={`min-h-0 min-w-0 transition-opacity duration-200 motion-reduce:transition-none ${
                         isBoth
                           ? galleryReady
-                            ? 'h-full flex-1'
+                            ? 'basis-0'
                             : 'absolute inset-0'
-                          : 'h-full w-full col-start-1 row-start-1'
+                          : 'absolute inset-0'
                       } ${galleryShown ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+                      style={isBoth && galleryReady ? { flexGrow: 1 - mapShare } : undefined}
                       aria-hidden={!galleryShown}
+                      inert={!galleryShown}
                     >
                       <Gallery
+                        embedded
                         species={selectedSpecies.map((s) => s.scientificName)}
                         dateRange={dateRange}
                         timeRange={timeRange}
@@ -1885,60 +1950,46 @@ export default function Explore({ studyData, studyId }) {
                 })()}
             </div>
 
-            {/* Species rail, docked (lg+) — animates width/opacity/margin when
-                collapsing. Always mounted at lg+ so the transition runs in both
-                directions; the inner box keeps a fixed w-xs so the species list
-                doesn't reflow to a narrow width mid-slide (it's clipped by the
-                outer overflow-hidden instead). Below lg the rail is the
-                slide-over further down. */}
-            {isLgUp && (
-              <div
-                className={`h-full flex-shrink-0 overflow-hidden transition-all duration-300 ease-in-out ${
-                  railVisible ? 'w-xs opacity-100 ml-4' : 'w-0 opacity-0 ml-0'
-                }`}
-                aria-hidden={!railVisible}
-              >
-                <div className="h-full w-xs flex flex-col gap-2 min-h-0">
-                  {speciesRail && <div className="flex-1 min-h-0">{speciesRail}</div>}
-                </div>
-              </div>
-            )}
-
             {/* Species rail, slide-over (below lg). Scrim dismisses on click;
-                the panel is anchored to the right and overlays the content. */}
+                the panel is anchored to the left and overlays the content. */}
             {railOverlay && (
-              <div className="absolute inset-0 z-[1100] flex justify-end">
+              <div className="absolute inset-0 z-[1100] flex justify-start">
                 <div
                   className="absolute inset-0 bg-black/20"
                   onClick={() => setRailVisible(false)}
                   aria-hidden="true"
                 />
-                <div className="relative h-full w-xs max-w-[85%] bg-card border-l border-border shadow-xl flex flex-col gap-2 min-h-0 p-2">
+                <div className="relative h-full w-[280px] max-w-[85%] bg-card border-r border-border shadow-xl flex flex-col gap-2 min-h-0 p-2">
                   {speciesRail && <div className="flex-1 min-h-0">{speciesRail}</div>}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Second row — wrapper is always mounted so the height/opacity/
-              margin transition can run in both directions when the filter-
-              charts toggle flips. Inner contents stay gated on
-              speciesInitialized && sequenceGap !== undefined to prevent the
-              empty-bordered flash and the double-fire of timeseries /
-              daily-activity queries as queryKey inputs stabilize. Default
-              OFF; when off, the map above grows to reclaim the 130px. */}
+          {hasActivityCharts && (
+            <ExploreResizeHandle
+              direction="vertical"
+              label={showFilterCharts ? 'Resize time section' : 'Restore time section'}
+              onResize={resizeTime}
+              className={`w-full cursor-row-resize z-[1100] ${
+                showFilterCharts ? 'h-4' : 'absolute -bottom-4 left-0 h-4'
+              }`}
+            />
+          )}
+          {/* Keep chart contents mounted when hidden, with sizes independent of the preview. */}
           <div
             className={`w-full flex-shrink-0 overflow-hidden ${
-              filterRowTransitionsEnabled ? 'transition-all duration-300 ease-in-out' : ''
-            } ${
-              showFilterCharts && hasActivityCharts
-                ? 'h-[240px] opacity-100 mt-4'
-                : 'h-0 opacity-0 mt-0'
-            }`}
+              filterRowTransitionsEnabled ? 'transition-opacity duration-300 ease-in-out' : ''
+            } ${showFilterCharts && hasActivityCharts ? 'opacity-100' : 'opacity-0'}`}
+            style={{
+              height: showFilterCharts && hasActivityCharts ? timeHeight : 0,
+              maxHeight: 'calc(100% - 136px)'
+            }}
             aria-hidden={!(showFilterCharts && hasActivityCharts)}
+            inert={!(showFilterCharts && hasActivityCharts)}
           >
             {speciesInitialized && sequenceGap !== undefined && (
-              <div className="w-full flex h-[240px] gap-3">
+              <div className="w-full flex h-full gap-4">
                 <DailyActivityPanel
                   activityData={normalizedDailyActivity}
                   isLoading={dailyActivityData === undefined}
@@ -1947,9 +1998,7 @@ export default function Explore({ studyData, studyId }) {
                   palette={palette}
                   scientificToCommon={scientificToCommon}
                   timeMode={timeMode}
-                  setTimeMode={setTimeMode}
                   chartShape={chartShape}
-                  setChartShape={setChartShape}
                   chipSelection={chipSelection}
                   setChipSelection={setChipSelection}
                   arc={arc}
@@ -1958,18 +2007,32 @@ export default function Explore({ studyData, studyId }) {
                   visualRanges={visualRanges}
                   onRangesChange={setHourRanges}
                 />
-                <div className="flex-grow rounded px-2 border border-border">
-                  <TimelineChart
-                    timeseriesData={normalizedTimeseries}
-                    readoutData={timeseriesData}
-                    selectedSpecies={selectedSpecies}
-                    dateRange={dateRange}
-                    setDateRange={setDateRange}
-                    palette={palette}
-                    metric={metric}
-                    scientificToCommon={scientificToCommon}
-                    onExpand={() => setTimelineExpanded(true)}
-                  />
+                <div className="flex-grow min-w-0 rounded px-2 border border-border flex flex-col">
+                  <div className="flex items-center justify-between pt-1 text-[10px] text-muted-foreground">
+                    <span>Activity over time</span>
+                    <button
+                      type="button"
+                      onClick={() => setTimelineExpanded(true)}
+                      aria-label="Expand timeline"
+                      title="Expand timeline"
+                      className="rounded p-1 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  </div>
+                  <div className="flex-1 min-h-0">
+                    <TimelineChart
+                      timeseriesData={normalizedTimeseries}
+                      readoutData={timeseriesData}
+                      selectedSpecies={selectedSpecies}
+                      dateRange={dateRange}
+                      setDateRange={setDateRange}
+                      palette={palette}
+                      metric={metric}
+                      scientificToCommon={scientificToCommon}
+                      showDateFilter={false}
+                    />
+                  </div>
                 </div>
               </div>
             )}

@@ -75,10 +75,14 @@ export function createWindow() {
     return { action: 'deny' }
   })
 
-  // Setup drag and drop event handlers
-  mainWindow.webContents.on('will-navigate', (event) => {
-    // Prevent navigation when dropping files
+  // Prevent in-app navigation, but open email links in the system mail handler.
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
     event.preventDefault()
+    if (navigationUrl.startsWith('mailto:')) {
+      shell.openExternal(navigationUrl).catch((error) => {
+        console.error('Failed to open email link:', error)
+      })
+    }
   })
 
   // Setup renderer console log capture for diagnostics

@@ -149,6 +149,7 @@ const TimelineChart = ({
   showYAxis = false,
   onExpand,
   pillContainer,
+  showDateFilter = true,
   rangeGestures = true,
   chartType = 'line'
 }) => {
@@ -555,7 +556,7 @@ const TimelineChart = ({
     )
   }
 
-  const pill = interactive && fullExtent && displayedDomain && (
+  const pill = showDateFilter && interactive && fullExtent && displayedDomain && (
     <div
       className={`${
         pillContainer ? '' : 'absolute top-1 left-1/2 -translate-x-1/2 z-10'
