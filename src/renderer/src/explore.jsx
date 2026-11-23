@@ -1992,6 +1992,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
               <div className="w-full flex h-full gap-4">
                 <DailyActivityPanel
                   activityData={normalizedDailyActivity}
+                  readoutData={dailyActivityData}
                   isLoading={dailyActivityData === undefined}
                   metric={metric}
                   selectedSpecies={selectedSpecies}

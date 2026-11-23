@@ -9,6 +9,7 @@ import { NORMALIZATION_RAI_100 } from '../../../shared/analysisMetric.js'
 /** Both sizes share Explore's time filter and read its display settings. */
 export default function DailyActivityPanel({
   activityData,
+  readoutData,
   isLoading,
   metric,
   selectedSpecies,
@@ -85,6 +86,9 @@ export default function DailyActivityPanel({
   ) : chartShape === 'polar' ? (
     <DailyActivityPolar
       activityData={activityData}
+      readoutData={expanded ? readoutData : undefined}
+      metric={metric}
+      scientificToCommon={scientificToCommon}
       selectedSpecies={selectedSpecies}
       palette={palette}
       timeMode={timeMode}
@@ -100,6 +104,10 @@ export default function DailyActivityPanel({
   ) : (
     <DailyActivityLine
       activityData={activityData}
+      readoutData={expanded ? readoutData : undefined}
+      showHourlyGrid={expanded}
+      metric={metric}
+      scientificToCommon={scientificToCommon}
       selectedSpecies={selectedSpecies}
       palette={palette}
       timeMode={timeMode}
@@ -188,7 +196,8 @@ export default function DailyActivityPanel({
                 ))}
               </div>
               <p className="px-5 pt-2 text-[10px] text-muted-foreground">
-                Relative activity · each species scaled to its own peak
+                Relative activity · each species scaled to its own peak · Hover over an hour to see
+                values.
                 {timeMode === 'solar' &&
                   ' · Select a period on the chart; Shift-click to combine periods.'}
               </p>
