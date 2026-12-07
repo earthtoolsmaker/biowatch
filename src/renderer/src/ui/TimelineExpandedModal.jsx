@@ -96,7 +96,7 @@ export default function TimelineExpandedModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8"
+      className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8 sm:px-16 lg:px-24"
       onClick={onClose}
     >
       <div

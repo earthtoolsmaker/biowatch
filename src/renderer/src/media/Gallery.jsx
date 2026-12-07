@@ -61,6 +61,7 @@ import {
   resolveMediaTimestamp
 } from '../utils/formatTimestamp'
 import { useSequenceGap } from '../hooks/useSequenceGap'
+import { useExploreConfiguration } from '../hooks/useExploreConfiguration'
 import { useShowThumbnailBboxes } from '../hooks/useShowThumbnailBboxes'
 import DateTimePicker from '../ui/DateTimePicker'
 
@@ -2092,7 +2093,38 @@ function isVideoMedia(mediaItem) {
   return ext ? videoExtensions.includes(ext) : false
 }
 
-function Gallery({
+function Gallery(props) {
+  const workspace = useExploreConfiguration()
+  if (workspace)
+    return (
+      <GalleryContent
+        {...props}
+        sequenceGap={workspace.configuration.sequenceGap}
+        isSequenceGapLoading={false}
+        showThumbnailBboxes={workspace.configuration.showThumbnailBboxes}
+      />
+    )
+  return <StudyGallery {...props} />
+}
+
+function StudyGallery(props) {
+  const { id } = useParams()
+  const { sequenceGap, isLoading } = useSequenceGap(id)
+  const { showThumbnailBboxes } = useShowThumbnailBboxes(id)
+  return (
+    <GalleryContent
+      {...props}
+      sequenceGap={sequenceGap}
+      isSequenceGapLoading={isLoading}
+      showThumbnailBboxes={showThumbnailBboxes}
+    />
+  )
+}
+
+function GalleryContent({
+  sequenceGap,
+  isSequenceGapLoading,
+  showThumbnailBboxes,
   species,
   dateRange,
   timeRange,
@@ -2139,8 +2171,6 @@ function Gallery({
   const { id } = useParams()
   const queryClient = useQueryClient()
 
-  const { showThumbnailBboxes } = useShowThumbnailBboxes(id)
-
   const [itemWidth, setItemWidth] = useState(null)
 
   // Auto-switch grid columns and calculate exact item width based on container width
@@ -2177,10 +2207,6 @@ function Gallery({
 
     return () => resizeObserver.disconnect()
   }, [])
-
-  // Sequence gap - uses React Query cache for cross-component sync
-  // Default value is set during study import based on whether the dataset has eventIDs
-  const { sequenceGap, isLoading: isSequenceGapLoading } = useSequenceGap(id)
 
   // Fetch pre-grouped sequences from main process with cursor-based pagination
   // This moves the grouping logic to the main process, keeping the client "dumb"
@@ -2229,6 +2255,7 @@ function Gallery({
         // Use cursor-based pagination - server returns nextCursor
         return lastPage.hasMore ? lastPage.nextCursor : undefined
       },
+      refetchOnMount: embedded ? 'always' : true,
       enabled:
         !!id &&
         (includeNullTimestamps || (!!dateRange[0] && !!dateRange[1])) &&

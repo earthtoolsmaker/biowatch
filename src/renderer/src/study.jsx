@@ -19,6 +19,8 @@ import * as Tooltip from '@radix-ui/react-tooltip'
 import Deployments from './deployments'
 import Overview from './overview'
 import Explore from './explore'
+import ExploreWorkspace from './ExploreWorkspace'
+import ExploreViewsSidebar from './ui/ExploreViewsSidebar'
 import MediaTab from './media/MediaTab.jsx'
 import Sources from './sources'
 import StudySettings from './StudySettings'
@@ -238,7 +240,7 @@ export default function Study() {
 
   const isReady = !error && study?.database.status === 'ready'
   const explorePath = `/study/${id}/explore`
-  const isExplore = pathname === explorePath
+  const isExplore = pathname === explorePath || pathname.startsWith(`${explorePath}/`)
   const settingsOpen = isReady && isExplore && settingsPath === pathname
   const closeSettings = () => {
     setSettingsPath(null)
@@ -251,29 +253,31 @@ export default function Study() {
         <nav aria-label="Study navigation" className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
           {isReady &&
             studySections.map(({ path, label, icon }) => (
-              <SidebarLink
-                key={path}
-                to={`/study/${id}${path}`}
-                icon={icon}
-                end={!path}
-                action={
-                  path === '/explore' && isExplore ? (
-                    <button
-                      ref={settingsButtonRef}
-                      type="button"
-                      aria-label="Explore settings"
-                      aria-expanded={settingsOpen}
-                      aria-controls="explore-settings-panel"
-                      onClick={() => setSettingsPath(settingsOpen ? null : pathname)}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    >
-                      <Settings size={16} />
-                    </button>
-                  ) : null
-                }
-              >
-                {label}
-              </SidebarLink>
+              <div key={path}>
+                <SidebarLink
+                  to={`/study/${id}${path}`}
+                  icon={icon}
+                  end={!path || path === '/explore'}
+                  action={
+                    path === '/explore' && isExplore ? (
+                      <button
+                        ref={settingsButtonRef}
+                        type="button"
+                        aria-label="Explore settings"
+                        aria-expanded={settingsOpen}
+                        aria-controls="explore-settings-panel"
+                        onClick={() => setSettingsPath(settingsOpen ? null : pathname)}
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        <Settings size={16} />
+                      </button>
+                    ) : null
+                  }
+                >
+                  {label}
+                </SidebarLink>
+                {path === '/explore' && <ExploreViewsSidebar studyId={id} />}
+              </div>
             ))}
         </nav>
         {isReady && (
@@ -351,15 +355,17 @@ function ReadyStudy({ id, study, settingsContainer, onCloseSettings }) {
         }
       />
       <Route
-        path="explore"
+        path="explore/:viewId?"
         element={
           <ErrorBoundary FallbackComponent={ErrorFallback} key={'explore'}>
-            <Explore
-              studyData={study.data}
-              studyId={id}
-              settingsContainer={settingsContainer}
-              onCloseSettings={onCloseSettings}
-            />
+            <ExploreWorkspace studyId={id}>
+              <Explore
+                studyData={study.data}
+                studyId={id}
+                settingsContainer={settingsContainer}
+                onCloseSettings={onCloseSettings}
+              />
+            </ExploreWorkspace>
           </ErrorBoundary>
         }
       />

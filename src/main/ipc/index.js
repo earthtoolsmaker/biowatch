@@ -4,7 +4,7 @@
  * Centralizes registration of all IPC handlers for the main process.
  */
 
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import log from '../services/logger.js'
 
 import { registerSpeciesIPCHandlers } from './species.js'
@@ -25,6 +25,7 @@ import { registerQueueIPCHandlers } from './queue.js'
 import { registerInfoIPCHandlers } from './info.js'
 import { registerOverviewIPCHandlers } from './overview.js'
 import { registerThemeIPCHandlers } from './theme.js'
+import { registerViewsIPCHandlers } from './views.js'
 
 /**
  * Register all IPC handlers
@@ -52,6 +53,7 @@ export function registerAllIPCHandlers() {
   registerInfoIPCHandlers()
   registerOverviewIPCHandlers()
   registerThemeIPCHandlers()
+  registerViewsIPCHandlers({ ipcMain, userDataPath: app.getPath('userData') })
 
   log.info('All IPC handlers registered')
 }
@@ -75,5 +77,6 @@ export {
   registerQueueIPCHandlers,
   registerInfoIPCHandlers,
   registerOverviewIPCHandlers,
-  registerThemeIPCHandlers
+  registerThemeIPCHandlers,
+  registerViewsIPCHandlers
 }

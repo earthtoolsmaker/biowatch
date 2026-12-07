@@ -9,6 +9,7 @@ import IucnBadge from './IucnBadge'
 import { IUCN_ACCENT_BORDER } from './iucnPalette'
 import CircularTimeFilter, { DailyActivityRadar, DailyActivityLine } from './clock'
 import { useTimeFilter } from '../hooks/useTimeFilter'
+import { useExploreConfiguration } from '../hooks/useExploreConfiguration'
 import TimelineChart from './timeseries'
 import { hasEnoughActivityData, MIN_ACTIVITY_DETECTIONS } from '../utils/activitySufficiency'
 import { DEFAULT_ANALYSIS_METRIC } from '../../../shared/analysisMetric.js'
@@ -95,7 +96,27 @@ function isRemoteUrl(filePath) {
 // Used to decide whether the "Show more" toggle is worth rendering.
 const BLURB_CLAMP_THRESHOLD = 250
 
-export default function SpeciesTooltipContent({
+export default function SpeciesTooltipContent(props) {
+  const workspace = useExploreConfiguration()
+  if (workspace)
+    return (
+      <SpeciesTooltipBody
+        {...props}
+        timeMode={workspace.configuration.timeFilter.mode}
+        gapSeconds={workspace.configuration.sequenceGap}
+      />
+    )
+  return <StudySpeciesTooltip {...props} />
+}
+
+function StudySpeciesTooltip(props) {
+  const { mode } = useTimeFilter(props.studyId)
+  return <SpeciesTooltipBody {...props} timeMode={mode} />
+}
+
+function SpeciesTooltipBody({
+  timeMode,
+  gapSeconds,
   imageData,
   studyId,
   size = 'md',
@@ -118,13 +139,11 @@ export default function SpeciesTooltipContent({
 
   // All-time, full-study activity for the hovered species. Fires only when
   // the card is mounted (Radix mounts content on open) and showActivity is on,
-  // so the Media tab and quick hover-throughs don't trigger it. Cached per
-  // study+species; gapSeconds is left undefined so the worker reads the
-  // study's configured gap from metadata.
+  // so the Media tab and quick hover-throughs don't trigger it. Explore supplies
+  // its own sequence gap; other callers use the study default.
   //
   // Weekly labels are not recording bounds. Both requests stay All time;
   // never derive daily query bounds from the first/last weekly labels.
-  const { mode: timeMode } = useTimeFilter(studyId)
   const { data: activity, isError: activityError } = useQuery({
     queryKey: [
       'speciesHovercardActivity',
@@ -132,12 +151,14 @@ export default function SpeciesTooltipContent({
       sciName,
       metric.counting,
       metric.normalization,
-      timeMode
+      timeMode,
+      gapSeconds
     ],
     queryFn: async () => {
       const ts = await window.api.getSequenceAwareTimeseries({
         studyId,
         speciesNames: [sciName],
+        gapSeconds,
         metric
       })
       if (ts.error) throw new Error(ts.error)
@@ -148,6 +169,7 @@ export default function SpeciesTooltipContent({
       const daily = await window.api.getSequenceAwareDailyActivity({
         studyId,
         speciesNames: [sciName],
+        gapSeconds,
         metric,
         timeMode
       })

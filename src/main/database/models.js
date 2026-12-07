@@ -70,6 +70,15 @@ export const media = sqliteTable(
   ]
 )
 
+// Study-scoped Explore configurations, not query results.
+export const views = sqliteTable('views', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  configuration: text('configuration', { mode: 'json' }).notNull(),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull()
+})
+
 // Study metadata (Camtrap DP aligned)
 export const metadata = sqliteTable('metadata', {
   id: text('id').primaryKey(), // Study UUID

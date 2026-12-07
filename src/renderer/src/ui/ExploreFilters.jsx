@@ -42,7 +42,8 @@ export default function ExploreFilters({
   scientificToCommon,
   studyId,
   onOpenSpecies,
-  onRemoveSpecies
+  onRemoveSpecies,
+  actions
 }) {
   const hasDateFilter = !!(dateRange[0] && dateRange[1])
   const hasDateExtent = !!(fullExtent[0] && fullExtent[1])
@@ -51,76 +52,81 @@ export default function ExploreFilters({
     : 'Filter to the current map view'
 
   return (
-    <div
-      role="group"
-      aria-label="Explore filters"
-      className="mb-3 flex min-h-9 w-full shrink-0 items-center gap-2 overflow-x-auto py-1"
-    >
-      <div className={chipClass}>
-        <CalendarDays
-          size={13}
-          className={`shrink-0 ${hasDateFilter ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`}
-        />
-        {hasDateExtent ? (
-          <PillRangePicker
-            range={hasDateFilter ? dateRange : fullExtent}
-            fullExtent={fullExtent}
-            muted={!hasDateFilter}
-            label={!hasDateFilter ? 'Entire survey' : undefined}
-            onPick={(side, day) =>
-              setDateRange(pickDayRange({ side, day, range: dateRange, fullExtent }))
-            }
-          />
-        ) : (
-          <span title="Date selection is available when timestamped data has loaded">
-            {hasDateFilter
-              ? dateRange.map((date) => date.toLocaleDateString()).join(' → ')
-              : 'Entire survey'}
-          </span>
-        )}
-        {hasDateFilter && (
-          <ClearFilter label="Clear date filter" onClick={() => setDateRange([null, null])} />
-        )}
-      </div>
-      <TimeFilterPicker
-        timeMode={timeMode}
-        setTimeMode={setTimeMode}
-        timeRange={timeRange}
-        visualRanges={visualRanges}
-        chipSelection={chipSelection}
-        setChipSelection={setChipSelection}
-        onRangesChange={onRangesChange}
-        toolbar
-      />
-      <div className={chipClass}>
-        <button
-          type="button"
-          onClick={onApplyArea}
-          disabled={!canApplyArea}
-          aria-label={areaFilter ? 'Update area filter to current map view' : 'Filter to this area'}
-          title={
-            canApplyArea ? areaDescription : `${areaDescription} Show the map to choose an area.`
-          }
-          className="inline-flex items-center gap-1.5 rounded-full cursor-pointer hover:text-foreground disabled:cursor-default disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-blue-500"
-        >
-          <MapPin
+    <div className="mb-3 flex min-h-9 w-full shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div
+        role="group"
+        aria-label="Explore filters"
+        className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-2 overflow-x-auto py-1"
+      >
+        <div className={chipClass}>
+          <CalendarDays
             size={13}
-            className={`shrink-0 ${areaFilter ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`}
+            className={`shrink-0 ${hasDateFilter ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`}
           />
-          {areaFilter ? 'Selected area' : 'Entire area'}
-        </button>
-        {areaFilter && <ClearFilter label="Clear area filter" onClick={onClearArea} />}
+          {hasDateExtent ? (
+            <PillRangePicker
+              range={hasDateFilter ? dateRange : fullExtent}
+              fullExtent={fullExtent}
+              muted={!hasDateFilter}
+              label={!hasDateFilter ? 'Entire survey' : undefined}
+              onPick={(side, day) =>
+                setDateRange(pickDayRange({ side, day, range: dateRange, fullExtent }))
+              }
+            />
+          ) : (
+            <span title="Date selection is available when timestamped data has loaded">
+              {hasDateFilter
+                ? dateRange.map((date) => date.toLocaleDateString()).join(' → ')
+                : 'Entire survey'}
+            </span>
+          )}
+          {hasDateFilter && (
+            <ClearFilter label="Clear date filter" onClick={() => setDateRange([null, null])} />
+          )}
+        </div>
+        <TimeFilterPicker
+          timeMode={timeMode}
+          setTimeMode={setTimeMode}
+          timeRange={timeRange}
+          visualRanges={visualRanges}
+          chipSelection={chipSelection}
+          setChipSelection={setChipSelection}
+          onRangesChange={onRangesChange}
+          toolbar
+        />
+        <div className={chipClass}>
+          <button
+            type="button"
+            onClick={onApplyArea}
+            disabled={!canApplyArea}
+            aria-label={
+              areaFilter ? 'Update area filter to current map view' : 'Filter to this area'
+            }
+            title={
+              canApplyArea ? areaDescription : `${areaDescription} Show the map to choose an area.`
+            }
+            className="inline-flex items-center gap-1.5 rounded-full cursor-pointer hover:text-foreground disabled:cursor-default disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <MapPin
+              size={13}
+              className={`shrink-0 ${areaFilter ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`}
+            />
+            {areaFilter ? 'Selected area' : 'Entire area'}
+          </button>
+          {areaFilter && <ClearFilter label="Clear area filter" onClick={onClearArea} />}
+        </div>
+        <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+        <SelectedSpeciesChips
+          selectedSpecies={selectedSpecies}
+          palette={palette}
+          scientificToCommon={scientificToCommon}
+          studyId={studyId}
+          onOpen={onOpenSpecies}
+          onRemove={onRemoveSpecies}
+          showAll
+        />
       </div>
-      <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
-      <SelectedSpeciesChips
-        selectedSpecies={selectedSpecies}
-        palette={palette}
-        scientificToCommon={scientificToCommon}
-        studyId={studyId}
-        onOpen={onOpenSpecies}
-        onRemove={onRemoveSpecies}
-        showAll
-      />
+      {actions}
     </div>
   )
 }

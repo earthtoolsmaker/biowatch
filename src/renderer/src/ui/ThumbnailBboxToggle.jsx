@@ -2,25 +2,56 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { useShowThumbnailBboxes } from '../hooks/useShowThumbnailBboxes'
+import { useExploreConfiguration, useExploreField } from '../hooks/useExploreConfiguration'
 import SegmentedControl from './SegmentedControl'
 import { SettingsField, SettingsSection } from './ViewSettings'
 
 /**
  * Toggle for drawing AI-detected bounding boxes on gallery thumbnails. Hidden
- * when the study has no bbox observations. Per-study state via
- * useShowThumbnailBboxes. Extracted from GalleryDisplayStrip so the Explore
- * tab's control bar and the Media tab's strip share one implementation.
+ * when the study has no bbox observations. Explore owns a view-local value;
+ * Media uses its per-study preference. Both share the same control UI.
  *
  * On IPC failure `studyHasBboxes` falls back to false (toggle hidden) — the
  * safer default than a button that does nothing.
  */
-export default function ThumbnailBboxToggle({
+export default function ThumbnailBboxToggle(props) {
+  const workspace = useExploreConfiguration()
+  return workspace ? (
+    <ExploreThumbnailBboxToggle {...props} />
+  ) : (
+    <StudyThumbnailBboxToggle {...props} />
+  )
+}
+
+function ExploreThumbnailBboxToggle(props) {
+  const [showThumbnailBboxes, setShowThumbnailBboxes] = useExploreField('showThumbnailBboxes')
+  return (
+    <ThumbnailBboxControl
+      {...props}
+      showThumbnailBboxes={showThumbnailBboxes}
+      setShowThumbnailBboxes={setShowThumbnailBboxes}
+    />
+  )
+}
+
+function StudyThumbnailBboxToggle(props) {
+  const { showThumbnailBboxes, setShowThumbnailBboxes } = useShowThumbnailBboxes(props.studyId)
+  return (
+    <ThumbnailBboxControl
+      {...props}
+      showThumbnailBboxes={showThumbnailBboxes}
+      setShowThumbnailBboxes={setShowThumbnailBboxes}
+    />
+  )
+}
+
+function ThumbnailBboxControl({
   studyId,
   leadingDivider = false,
-  settingsSection = false
+  settingsSection = false,
+  showThumbnailBboxes,
+  setShowThumbnailBboxes
 }) {
-  const { showThumbnailBboxes, setShowThumbnailBboxes } = useShowThumbnailBboxes(studyId)
-
   const { data: studyHasBboxes = false } = useQuery({
     queryKey: ['studyHasAnyBboxes', studyId],
     queryFn: async () => {

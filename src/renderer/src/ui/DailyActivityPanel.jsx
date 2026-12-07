@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2, X } from 'lucide-react'
 import { DailyActivityPolar, DailyActivityLine } from './clock'
-import TimeFilterPicker from './TimeFilterPicker'
+import TimeModeToggle from './TimeModeToggle'
+import ChartShapeToggle from './chartShapeToggle'
 import { SpeciesName } from './timeseries'
 import { NORMALIZATION_RAI_100 } from '../../../shared/analysisMetric.js'
 
-/** Both sizes share Explore's time filter and read its display settings. */
+/** Compact mode filters hours; expanded mode explains the full daily profile. */
 export default function DailyActivityPanel({
   activityData,
   readoutData,
@@ -16,14 +17,15 @@ export default function DailyActivityPanel({
   palette,
   scientificToCommon,
   timeMode,
+  setTimeMode,
   chartShape,
+  setChartShape,
   chipSelection,
   setChipSelection,
   arc,
   onArcChange,
   timeRange,
-  visualRanges,
-  onRangesChange
+  visualRanges
 }) {
   const [expanded, setExpanded] = useState(false)
   const dialogRef = useRef(null)
@@ -34,8 +36,6 @@ export default function DailyActivityPanel({
     const previousFocus = document.activeElement
     closeRef.current?.focus()
     const onKeyDown = (event) => {
-      // The first Escape dismisses the time picker, not the whole chart.
-      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
       if (event.key === 'Escape') setExpanded(false)
       if (event.key === 'Tab') {
         const controls = dialogRef.current.querySelectorAll('button, input, [tabindex="0"]')
@@ -69,66 +69,58 @@ export default function DailyActivityPanel({
         ? 'No solar-time activity for this selection. Solar time requires known UTC instants and deployment coordinates. Check camera timezones and locations in Deployments.'
         : 'No camera-local activity matches this selection.'
 
-  const chart = isLoading ? (
-    <div
-      role="status"
-      className="h-full flex items-center justify-center text-xs text-muted-foreground"
-    >
-      Loading…
-    </div>
-  ) : !hasActivity ? (
-    <div
-      role="status"
-      className="h-full flex items-center justify-center px-3 text-center text-xs text-muted-foreground"
-    >
-      {emptyMessage}
-    </div>
-  ) : chartShape === 'polar' ? (
-    <DailyActivityPolar
-      activityData={activityData}
-      readoutData={expanded ? readoutData : undefined}
-      metric={metric}
-      scientificToCommon={scientificToCommon}
-      selectedSpecies={selectedSpecies}
-      palette={palette}
-      timeMode={timeMode}
-      showExactValues={expanded}
-      periodSelection={chipSelection}
-      onPeriodSelectionChange={setChipSelection}
-      onChange={onArcChange}
-      startTime={arc.start}
-      endTime={arc.end}
-      mode={timeMode === 'solar' || timeRange.ranges.length > 1 ? 'chips' : 'drag'}
-      chipSectors={visualRanges}
-    />
-  ) : (
-    <DailyActivityLine
-      activityData={activityData}
-      readoutData={expanded ? readoutData : undefined}
-      showHourlyGrid={expanded}
-      metric={metric}
-      scientificToCommon={scientificToCommon}
-      selectedSpecies={selectedSpecies}
-      palette={palette}
-      timeMode={timeMode}
-      showExactValues={expanded}
-      periodSelection={chipSelection}
-      onPeriodSelectionChange={setChipSelection}
-      selectedRanges={visualRanges}
-      onArcChange={timeMode === 'clock' ? onArcChange : undefined}
-    />
-  )
-
-  const picker = (
-    <TimeFilterPicker
-      timeMode={timeMode}
-      timeRange={timeRange}
-      visualRanges={visualRanges}
-      chipSelection={chipSelection}
-      setChipSelection={setChipSelection}
-      onRangesChange={onRangesChange}
-    />
-  )
+  const chart = (expandedChart = false) =>
+    isLoading ? (
+      <div
+        role="status"
+        className="h-full flex items-center justify-center text-xs text-muted-foreground"
+      >
+        Loading…
+      </div>
+    ) : !hasActivity ? (
+      <div
+        role="status"
+        className="h-full flex items-center justify-center px-3 text-center text-xs text-muted-foreground"
+      >
+        {emptyMessage}
+      </div>
+    ) : chartShape === 'polar' ? (
+      <DailyActivityPolar
+        activityData={activityData}
+        readoutData={expandedChart ? readoutData : undefined}
+        readOnly={expandedChart}
+        metric={metric}
+        scientificToCommon={scientificToCommon}
+        selectedSpecies={selectedSpecies}
+        palette={palette}
+        timeMode={timeMode}
+        showExactValues={expandedChart}
+        periodSelection={expandedChart ? undefined : chipSelection}
+        onPeriodSelectionChange={expandedChart ? undefined : setChipSelection}
+        onChange={expandedChart ? undefined : onArcChange}
+        startTime={arc.start}
+        endTime={arc.end}
+        mode={timeMode === 'solar' || timeRange.ranges.length > 1 ? 'chips' : 'drag'}
+        chipSectors={visualRanges}
+      />
+    ) : (
+      <DailyActivityLine
+        activityData={activityData}
+        readoutData={expandedChart ? readoutData : undefined}
+        showTrackStrip={!expandedChart}
+        showHourlyGrid={expandedChart}
+        metric={metric}
+        scientificToCommon={scientificToCommon}
+        selectedSpecies={selectedSpecies}
+        palette={palette}
+        timeMode={timeMode}
+        showExactValues={expandedChart}
+        periodSelection={expandedChart ? undefined : chipSelection}
+        onPeriodSelectionChange={expandedChart ? undefined : setChipSelection}
+        selectedRanges={expandedChart ? [] : visualRanges}
+        onArcChange={!expandedChart && timeMode === 'clock' ? onArcChange : undefined}
+      />
+    )
 
   return (
     <>
@@ -152,12 +144,12 @@ export default function DailyActivityPanel({
             <Maximize2 size={12} />
           </button>
         </div>
-        <div className="flex-1 min-h-0 relative overflow-y-auto">{chart}</div>
+        <div className="flex-1 min-h-0 relative overflow-y-auto">{chart()}</div>
       </div>
       {expanded &&
         createPortal(
           <div
-            className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8"
+            className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8 sm:px-16 lg:px-24"
             onClick={() => setExpanded(false)}
           >
             <div
@@ -165,18 +157,19 @@ export default function DailyActivityPanel({
               role="dialog"
               aria-modal="true"
               aria-label="Daily activity"
-              className="bg-card rounded-lg shadow-xl w-full h-full flex flex-col min-h-0"
+              className="bg-card rounded-lg shadow-xl w-full h-[min(80vh,50vw)] min-h-[360px] flex flex-col"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="px-5 pt-4 pb-3 flex flex-wrap items-center gap-4 border-b border-border">
                 <h2 className="text-sm font-semibold text-foreground">Daily activity</h2>
-                <div className="ml-auto min-w-0">{picker}</div>
+                <TimeModeToggle mode={timeMode} onChange={setTimeMode} size="small" />
+                <ChartShapeToggle value={chartShape} onChange={setChartShape} size="small" />
                 <button
                   ref={closeRef}
                   type="button"
                   onClick={() => setExpanded(false)}
                   aria-label="Close"
-                  className="w-7 h-7 shrink-0 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                  className="ml-auto w-7 h-7 shrink-0 rounded-md flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
                 >
                   <X size={16} />
                 </button>
@@ -196,12 +189,9 @@ export default function DailyActivityPanel({
                 ))}
               </div>
               <p className="px-5 pt-2 text-[10px] text-muted-foreground">
-                Relative activity · each species scaled to its own peak · Hover over an hour to see
-                values.
-                {timeMode === 'solar' &&
-                  ' · Select a period on the chart; Shift-click to combine periods.'}
+                Full day · each species scaled to its own peak · Hover over an hour to see values.
               </p>
-              <div className="flex-1 min-h-0 px-5 py-4">{chart}</div>
+              <div className="flex-1 min-h-0 px-5 py-4">{chart(true)}</div>
             </div>
           </div>,
           document.body

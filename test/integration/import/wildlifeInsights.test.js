@@ -99,7 +99,8 @@ describe('Wildlife Import Tests', () => {
         'metadata',
         'model_outputs',
         'model_runs',
-        'observations'
+        'observations',
+        'views'
       ]
       assert.deepEqual(
         tableNames,

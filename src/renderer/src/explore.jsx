@@ -16,7 +16,7 @@ import {
   useMapEvents
 } from 'react-leaflet'
 import MarkerClusterGroup from 'react-leaflet-cluster'
-import { useParams, useSearchParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import ExploreMapContextMenu from './ui/ExploreMapContextMenu'
@@ -30,12 +30,7 @@ import MapEncodingToggle from './ui/MapEncodingToggle'
 import MapDensityLegend from './ui/MapDensityLegend'
 import ComparativeMapLayer from './ui/ComparativeMapLayer'
 import { resolveComparativeMode, resolveMapEncoding } from './utils/comparativeDensity'
-import {
-  DEFAULT_DENSITY_SCALE,
-  getDensityScale,
-  interpolateScale,
-  scaleToHeatGradient
-} from './utils/densityScales'
+import { getDensityScale, interpolateScale, scaleToHeatGradient } from './utils/densityScales'
 import ThumbnailBboxToggle from './ui/ThumbnailBboxToggle'
 import ExploreLayoutPreview from './ui/ExploreLayoutPreview'
 import ExploreResizeHandle from './ui/ExploreResizeHandle'
@@ -43,7 +38,7 @@ import ExploreFilters from './ui/ExploreFilters'
 import AreaFilterControl from './ui/AreaFilterControl'
 import Gallery from './media/Gallery'
 import { useIsLgUp } from './hooks/useIsLgUp'
-import { clampViewMode, initialViewMode } from './utils/viewLayout'
+import { clampViewMode } from './utils/viewLayout'
 import SpeciesDistribution from './ui/speciesDistribution'
 import TimelineChart from './ui/timeseries'
 import TimelineExpandedModal from './ui/TimelineExpandedModal'
@@ -51,12 +46,11 @@ import { useImportStatus } from './hooks/import'
 import { buildScientificToCommonMap, getMapDisplayName } from './utils/commonNames'
 import { formatScientificName } from './utils/scientificName'
 import { getTopNonHumanSpecies } from './utils/speciesUtils'
-import { useSequenceGap } from './hooks/useSequenceGap'
-import { useShowFilterCharts } from './hooks/useShowFilterCharts'
-import { useDateRange } from './hooks/useDateRange'
-import { useAreaFilter } from './hooks/useAreaFilter'
-import { useTimeFilter } from './hooks/useTimeFilter'
-import { useExploreMetric } from './hooks/useExploreMetric'
+import { useExploreField } from './hooks/useExploreConfiguration'
+import { switchTimeMode } from '../../shared/timeFilter'
+import { DAY_PERIOD_ORDER } from './utils/dayPeriods'
+import ExploreViewActions from './ui/ExploreViewActions'
+import SegmentedControl from './ui/SegmentedControl'
 import AnalysisMetricToggle from './ui/AnalysisMetricToggle'
 import TimeModeToggle from './ui/TimeModeToggle'
 import ChartShapeToggle from './ui/chartShapeToggle'
@@ -85,15 +79,22 @@ if (typeof document !== 'undefined' && !document.getElementById('explore-skeleto
 }
 
 // Component to handle map layer change events for persistence
-function LayerChangeHandler({ onLayerChange }) {
+function LayerChangeHandler({ onLayerChange, onMarkersChange }) {
   const map = useMap()
   useEffect(() => {
     const handleBaseLayerChange = (e) => {
       onLayerChange(e.name)
     }
+    const handleOverlayChange = (event) => {
+      if (event.name === 'Species Distribution') onMarkersChange(event.type === 'overlayadd')
+    }
     map.on('baselayerchange', handleBaseLayerChange)
-    return () => map.off('baselayerchange', handleBaseLayerChange)
-  }, [map, onLayerChange])
+    map.on('overlayadd overlayremove', handleOverlayChange)
+    return () => {
+      map.off('baselayerchange', handleBaseLayerChange)
+      map.off('overlayadd overlayremove', handleOverlayChange)
+    }
+  }, [map, onLayerChange, onMarkersChange])
   return null
 }
 
@@ -511,30 +512,12 @@ const SpeciesMap = ({
   areaFilter,
   onApplyAreaFilter,
   mapRef,
-  metric
+  metric,
+  mapClustering
 }) => {
-  // Persist map layer selection per study
-  const mapLayerKey = `mapLayer:${studyId}`
-  const [selectedLayer, setSelectedLayer] = useState(() => {
-    const saved = localStorage.getItem(mapLayerKey)
-    return saved || 'Satellite'
-  })
-
-  useEffect(() => {
-    localStorage.setItem(mapLayerKey, selectedLayer)
-  }, [selectedLayer, mapLayerKey])
-
-  // How the distribution is drawn: 'pies' (composition), 'graduated'
-  // (abundance), 'heatmap' (density), 'hexbin' (hex grid), or 'comparative'. Persisted per study
-  // like the layer; an unknown/stale saved value falls back to 'pies'.
-  const mapEncodingKey = `mapEncoding:${studyId}`
-  const [mapEncoding, setMapEncoding] = useState(() => {
-    const saved = localStorage.getItem(mapEncodingKey)
-    return ['graduated', 'heatmap', 'hexbin', 'comparative'].includes(saved) ? saved : 'pies'
-  })
-  useEffect(() => {
-    localStorage.setItem(mapEncodingKey, mapEncoding)
-  }, [mapEncoding, mapEncodingKey])
+  const [selectedLayer, setSelectedLayer] = useExploreField('mapLayer')
+  const [mapEncoding, setMapEncoding] = useExploreField('mapEncoding')
+  const [showMapMarkers, setShowMapMarkers] = useExploreField('showMapMarkers')
 
   // With a single species a pie is just a solid circle — identical to the
   // Abundance disc — so Composition is redundant. Hide it (see MapEncodingToggle)
@@ -542,7 +525,7 @@ const SpeciesMap = ({
   // preference so Composition returns once a second species is selected.
   const singleSpecies = selectedSpecies.length <= 1
   const effectiveEncoding = resolveMapEncoding(mapEncoding, selectedSpecies.length)
-  const [comparativeMode, setComparativeMode] = useState('overlap')
+  const [comparativeMode, setComparativeMode] = useExploreField('comparativeMode')
   const effectiveComparativeMode = resolveComparativeMode(comparativeMode, selectedSpecies.length)
   const comparativeSpecies = useMemo(
     () =>
@@ -558,18 +541,7 @@ const SpeciesMap = ({
   const isMarkerEncoding = effectiveEncoding === 'pies' || effectiveEncoding === 'graduated'
   const isDensityEncoding = effectiveEncoding === 'heatmap' || effectiveEncoding === 'hexbin'
 
-  // Color scale for the density encodings, persisted per study. Lets the user
-  // pick a ramp that stays legible over the basemap (e.g. Magma over forest).
-  const densityScaleKey = `densityScale:${studyId}`
-  const [densityScale, setDensityScale] = useState(
-    () =>
-      // Normalize through getDensityScale so a stale key (e.g. a scale removed in
-      // a later release) resolves to a real one instead of leaving no swatch active.
-      getDensityScale(localStorage.getItem(densityScaleKey) || DEFAULT_DENSITY_SCALE).key
-  )
-  useEffect(() => {
-    localStorage.setItem(densityScaleKey, densityScale)
-  }, [densityScale, densityScaleKey])
+  const [densityScale, setDensityScale] = useExploreField('densityScale')
   const densityStops = getDensityScale(densityScale).stops
   const heatGradient = useMemo(() => scaleToHeatGradient(densityStops), [densityStops])
 
@@ -954,7 +926,7 @@ const SpeciesMap = ({
       }
     })
     group.refreshClusters?.()
-  }, [areaFilter, markerElements])
+  }, [areaFilter, markerElements, mapClustering])
 
   // Open the composition card when a cluster is hovered, aggregating the counts
   // of all its child markers. Individual markers get their handlers via the
@@ -979,12 +951,16 @@ const SpeciesMap = ({
       group.off('clustermouseover', onOver)
       group.off('clustermouseout', hideHoverCard)
     }
-  }, [markerElements, selectedSpecies, metric, showHoverCard, hideHoverCard])
+  }, [markerElements, selectedSpecies, metric, showHoverCard, hideHoverCard, mapClustering])
 
-  // Bounds derive from deploymentLocations, not heatmapData, so the initial
-  // viewport is fixed from the moment the map mounts — it doesn't shift
-  // when the heavy heatmap query finally resolves.
+  // Restore an active geographic filter, never an incidental pan/zoom position.
+  // Without a filter use deployment locations, independent of loading results.
   const bounds = (() => {
+    if (areaFilter)
+      return [
+        [areaFilter.south, areaFilter.west],
+        [areaFilter.north, areaFilter.east]
+      ]
     const src = (deploymentLocations || []).filter((d) => d.latitude != null && d.longitude != null)
     if (src.length === 0) return null
     return src.reduce(
@@ -1099,10 +1075,11 @@ const SpeciesMap = ({
           </LayersControl.BaseLayer>
 
           {showMarkersOverlay && (
-            <LayersControl.Overlay name="Species Distribution" checked={true}>
+            <LayersControl.Overlay name="Species Distribution" checked={showMapMarkers}>
               {skeletonMode ? (
                 <MarkerClusterGroup
-                  key={`skeleton:${skeletonPoints.length}`}
+                  key={`skeleton:${skeletonPoints.length}:${mapClustering}`}
+                  disableClusteringAtZoom={mapClustering ? null : 0}
                   chunkedLoading
                   showCoverageOnHover={false}
                   spiderfyOnEveryZoom={false}
@@ -1121,7 +1098,8 @@ const SpeciesMap = ({
               ) : (
                 <MarkerClusterGroup
                   ref={pieClusterRef}
-                  key={`pies:${geoKey}`}
+                  key={`pies:${geoKey}:${mapClustering}`}
+                  disableClusteringAtZoom={mapClustering ? null : 0}
                   chunkedLoading
                   showCoverageOnHover={false}
                   spiderfyOnEveryZoom={false}
@@ -1217,7 +1195,7 @@ const SpeciesMap = ({
           comparativeMode={effectiveComparativeMode}
           onComparativeModeChange={setComparativeMode}
         />
-        <LayerChangeHandler onLayerChange={setSelectedLayer} />
+        <LayerChangeHandler onLayerChange={setSelectedLayer} onMarkersChange={setShowMapMarkers} />
       </MapContainer>
       {contextMenu && (
         <ExploreMapContextMenu
@@ -1243,24 +1221,41 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
   const { id } = useParams()
   const actualStudyId = studyId || id // Use passed studyId or from params
 
-  // Deep-link params (e.g. clicking a species on the Overview tab):
-  // ?species=<name> pre-selects that species and hides the rail; ?view=both
-  // opens map + gallery. Consumed once, then cleared (see the init effect).
-  const [searchParams, setSearchParams] = useSearchParams()
-  const deepLinkSpecies = searchParams.get('species')
-  const deepLinkView = searchParams.get('view')
-
-  const [selectedSpecies, setSelectedSpecies] = useState([])
-  const [speciesInitialized, setSpeciesInitialized] = useState(false)
-  const { dateRange, setDateRange } = useDateRange(actualStudyId)
-  const [fullExtent, setFullExtent] = useState([null, null])
-  const {
-    mode: timeMode,
-    selection: hourSelection,
-    timeRange,
-    setMode: setTimeMode,
-    setSelection
-  } = useTimeFilter(actualStudyId)
+  const [configuredSpecies, setConfiguredSpecies] = useExploreField('species')
+  const speciesInitialized = configuredSpecies !== null
+  const [storedDateRange, setStoredDateRange] = useExploreField('dateRange')
+  const dateRange = useMemo(
+    () => storedDateRange.map((date) => (date ? new Date(date) : null)),
+    [storedDateRange]
+  )
+  const setDateRange = useCallback(
+    (range) => {
+      setStoredDateRange(range.map((date) => date?.toISOString() ?? null))
+    },
+    [setStoredDateRange]
+  )
+  const [timeFilter, setTimeFilter] = useExploreField('timeFilter')
+  const { mode: timeMode, selection: hourSelection } = timeFilter
+  const setTimeMode = useCallback(
+    (mode) => setTimeFilter((previous) => switchTimeMode(previous, mode)),
+    [setTimeFilter]
+  )
+  const setSelection = useCallback(
+    (selection) => setTimeFilter((previous) => ({ ...previous, selection })),
+    [setTimeFilter]
+  )
+  const timeRange = useMemo(
+    () => ({
+      mode: timeMode,
+      ranges:
+        hourSelection.kind === 'ranges'
+          ? hourSelection.ranges
+          : hourSelection.keys.length === DAY_PERIOD_ORDER.length
+            ? []
+            : chipsToRanges(new Set(hourSelection.keys), timeMode)
+    }),
+    [timeMode, hourSelection]
+  )
   const chipSelection = useMemo(
     () => new Set(hourSelection.kind === 'chips' ? hourSelection.keys : []),
     [hourSelection]
@@ -1279,7 +1274,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       setSelection(ranges.length ? { kind: 'ranges', ranges } : { kind: 'chips', keys: [] }),
     [setSelection]
   )
-  const [chartShape, setChartShape] = useState('polar')
+  const [chartShape, setChartShape] = useExploreField('chartShape')
 
   // No hour filter is displayed as a full-day blue outline/track.
   const visualRanges = useMemo(() => {
@@ -1287,7 +1282,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     return timeRange.ranges.length ? timeRange.ranges : [{ start: 0, end: 24 }]
   }, [chipSelection, timeRange, timeMode])
 
-  const { areaFilter, setAreaFilter } = useAreaFilter(actualStudyId)
+  const [areaFilter, setAreaFilter] = useExploreField('areaFilter')
   const mapRef = useRef(null)
   const applyCurrentMapArea = useCallback(() => {
     const bounds = mapRef.current?.getBounds()
@@ -1300,29 +1295,24 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     })
   }, [setAreaFilter])
   const { importStatus } = useImportStatus(actualStudyId, 5000)
-  const { sequenceGap, setSequenceGap } = useSequenceGap(actualStudyId)
-  const { metric, setMetric } = useExploreMetric(actualStudyId)
-  const { showFilterCharts, setShowFilterCharts } = useShowFilterCharts(actualStudyId)
+  const [sequenceGap, setSequenceGap] = useExploreField('sequenceGap')
+  const [metric, setMetric] = useExploreField('metric')
+  const [mapClustering, setMapClustering] = useExploreField('mapClustering')
+  const [showFilterCharts, setShowFilterCharts] = useExploreField('showFilterCharts')
   const [timelineExpanded, setTimelineExpanded] = useState(false)
-  const [timelineChartType, setTimelineChartType] = useState('line')
+  const [timelineChartType, setTimelineChartType] = useExploreField('timelineChartType')
   const closeTimelineExpanded = useCallback(() => setTimelineExpanded(false), [])
 
-  // Explore layout: 'map' | 'gallery' | 'both' (not persisted). 'both' is
-  // only available at lg+; clamp to 'map' if the window is narrower so a stale
-  // 'both' selection can't render off-breakpoint.
+  // Adapt rendering to the window without overwriting the saved layout.
   const isLgUp = useIsLgUp()
-  // Default to 'both' on wide screens (lg+) and 'map' below; an explicit
-  // deep-link view (?view=both / ?view=gallery) wins. isLgUp defaults to true
-  // before its effect runs (desktop-first), so the wide default holds on mount.
-  const [viewModeRaw, setViewMode] = useState(() => initialViewMode(deepLinkView, isLgUp))
+  const [viewModeRaw, setViewMode] = useExploreField('viewMode')
   const viewMode = clampViewMode(viewModeRaw, isLgUp)
   const showMap = viewMode === 'map' || viewMode === 'both'
   const showGallery = viewMode === 'gallery' || viewMode === 'both'
   const isBoth = viewMode === 'both'
-  // Sizes belong to the live layout only; the settings preview shares visibility, not proportions.
-  const [railWidth, setRailWidth] = useState(280)
-  const [mapShare, setMapShare] = useState(0.5)
-  const [timeHeight, setTimeHeight] = useState(240)
+  const [railWidth, setRailWidth] = useExploreField('railWidth')
+  const [mapShare, setMapShare] = useExploreField('mapShare')
+  const [timeHeight, setTimeHeight] = useExploreField('timeHeight')
 
   const resizeSpecies = ({ before, after, delta }) => {
     // The collapsed map shares this boundary with Species: restoring it wins.
@@ -1394,23 +1384,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     if (!showGallery) setGalleryReady(false)
   }, [showGallery])
 
-  // Species rail visibility. Not persisted: defaults by screen size (shown at
-  // lg+, hidden below) and re-applies that default whenever the breakpoint is
-  // crossed; manual toggles in between are kept. At lg+ the rail docks inline;
-  // below lg it slides over the content. When hidden, SelectedSpeciesChips
-  // keeps the legend/selection visible above the content.
-  // Deep-link (?species) opens with the rail hidden; otherwise default by size.
-  const [railVisible, setRailVisible] = useState(deepLinkSpecies ? false : isLgUp)
-  // Re-apply the size default only when the breakpoint actually changes value —
-  // compared against a ref (not a first-run flag) so StrictMode's double-invoke
-  // can't clobber the deep-link "hidden" initial state on mount.
-  const prevIsLgUp = useRef(isLgUp)
-  useEffect(() => {
-    if (prevIsLgUp.current !== isLgUp) {
-      prevIsLgUp.current = isLgUp
-      setRailVisible(isLgUp)
-    }
-  }, [isLgUp])
+  const [railVisible, setRailVisible] = useExploreField('railVisible')
   const railOverlay = railVisible && !isLgUp
 
   // Suppress the filter-row's open/close transition until species + temporal
@@ -1431,6 +1405,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     },
     enabled: !!actualStudyId,
     refetchInterval: importStatus?.isRunning ? 5000 : false,
+    refetchOnMount: 'always',
     staleTime: Infinity
   })
 
@@ -1446,8 +1421,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     [taxonomicData]
   )
 
-  // Fetch sequence-aware species distribution data
-  // sequenceGap in queryKey ensures refetch when slider changes (backend fetches from metadata)
+  // Sequence grouping is an explicit, view-local input to every analysis query.
   const { data: speciesDistributionResult, error: speciesDistributionError } = useQuery({
     queryKey: [
       'sequenceAwareSpeciesDistribution',
@@ -1469,51 +1443,29 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     },
     enabled: !!actualStudyId && sequenceGap !== undefined,
     refetchInterval: importStatus?.isRunning ? 5000 : false,
+    refetchOnMount: 'always',
     staleTime: Infinity
   })
   const speciesDistributionData = speciesDistributionResult?.distribution
 
-  // Initialize selectedSpecies when speciesDistributionData loads. A
-  // ?species deep-link (from the Overview tab) pre-selects that one species;
-  // otherwise default to the top-2 non-human species. `speciesInitialized`
-  // gates the bottom-row mount so TimelineChart / DailyActivityRadar /
-  // CircularTimeFilter don't fire their sequence-aware queries twice (once
-  // with [] species, once with the resolved selection) on large studies.
-  // Mirrors the same guard in media.jsx (PR b5c4dca).
+  // Persist identities, not counts. Missing species remain an explicit filter.
   useEffect(() => {
     if (!speciesDistributionData || speciesInitialized) return
-
-    const match = deepLinkSpecies
-      ? speciesDistributionData.find((s) => s.scientificName === deepLinkSpecies)
-      : null
-    setSelectedSpecies(match ? [match] : getTopNonHumanSpecies(speciesDistributionData, 2))
-    setSpeciesInitialized(true)
-
-    // Consume the deep-link params so they don't re-apply or linger in the URL.
-    if (deepLinkSpecies || deepLinkView) {
-      setSearchParams({}, { replace: true })
-    }
-  }, [speciesDistributionData, speciesInitialized, deepLinkSpecies, deepLinkView, setSearchParams])
-
-  // A metric switch can reorder and replace the distribution rows. Preserve
-  // selection by scientific name while refreshing each selected row's count.
-  useEffect(() => {
-    if (!speciesInitialized || !speciesDistributionData) return
-    setSelectedSpecies((current) => {
-      const next = current.map(
-        (selected) =>
-          speciesDistributionData.find(
-            (candidate) => candidate.scientificName === selected.scientificName
-          ) || selected
-      )
-      return next.some((item, index) => item !== current[index]) ? next : current
-    })
-  }, [speciesDistributionData, speciesInitialized])
-
-  // Memoize speciesNames to avoid unnecessary re-renders
-  const speciesNames = useMemo(
-    () => selectedSpecies.map((s) => s.scientificName),
-    [selectedSpecies]
+    setConfiguredSpecies(
+      getTopNonHumanSpecies(speciesDistributionData, 2).map((species) => species.scientificName)
+    )
+  }, [speciesDistributionData, speciesInitialized, setConfiguredSpecies])
+  const speciesNames = useMemo(() => configuredSpecies ?? [], [configuredSpecies])
+  const selectedSpecies = useMemo(
+    () =>
+      speciesNames.map(
+        (scientificName) =>
+          speciesDistributionData?.find((species) => species.scientificName === scientificName) ?? {
+            scientificName,
+            count: 0
+          }
+      ),
+    [speciesNames, speciesDistributionData]
   )
 
   const geoKey =
@@ -1524,8 +1476,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     metric.counting +
     metric.normalization
 
-  // Fetch sequence-aware timeseries data
-  // sequenceGap in queryKey ensures refetch when slider changes (backend fetches from metadata)
+  // Fetch sequence-aware timeseries data with the view's grouping interval.
   const { data: timeseriesQueryData } = useQuery({
     queryKey: [
       'sequenceAwareTimeseries',
@@ -1548,6 +1499,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       return response.data
     },
     enabled: !!actualStudyId && speciesNames.length > 0 && sequenceGap !== undefined,
+    refetchOnMount: 'always',
     staleTime: Infinity
   })
   const timeseriesData = useMemo(() => timeseriesQueryData?.timeseries ?? [], [timeseriesQueryData])
@@ -1557,31 +1509,15 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     return timeseriesData && timeseriesData.length > 0
   }, [timeseriesData])
 
-  // Set fullExtent from the timeseries data so downstream `isFullRange`
-  // and components can reason about the data's outer bounds. dateRange
-  // itself is NOT auto-initialised — [null, null] is the "no filter"
-  // sentinel in the unified model, and a persisted range (if any) is
-  // already restored by useDateRange.
-  useEffect(() => {
-    if (!hasTemporalData) return
-    const startDate = new Date(timeseriesData[0].date)
-    const endDate = new Date(timeseriesData[timeseriesData.length - 1].date)
-    setFullExtent([startDate, endDate])
-  }, [hasTemporalData, timeseriesData])
-
-  // Compute if user has selected full temporal range (with 1 day tolerance).
-  // True when dataset has no temporal data (to include all null-timestamp
-  // media) AND when dateRange is [null, null] — the "no filter" sentinel
-  // semantically means "include everything" (matches media.jsx).
-  const isFullRange = useMemo(() => {
-    if (!hasTemporalData) return true
-    if (!dateRange[0] || !dateRange[1]) return true
-    if (!fullExtent[0] || !fullExtent[1]) return false
-    const tolerance = 86400000 // 1 day in milliseconds
-    const startMatch = Math.abs(fullExtent[0].getTime() - dateRange[0].getTime()) < tolerance
-    const endMatch = Math.abs(fullExtent[1].getTime() - dateRange[1].getTime()) < tolerance
-    return startMatch && endMatch
-  }, [hasTemporalData, fullExtent, dateRange])
+  const fullExtent = useMemo(
+    () =>
+      hasTemporalData
+        ? [new Date(timeseriesData[0].date), new Date(timeseriesData.at(-1).date)]
+        : [null, null],
+    [hasTemporalData, timeseriesData]
+  )
+  // Unrestricted dates follow new imports; explicit ranges always stay fixed.
+  const isFullRange = !dateRange[0] && !dateRange[1]
 
   // All time deliberately omits query bounds: weekly labels are display buckets,
   // not recording bounds (and a one-week series has identical first/last labels).
@@ -1626,6 +1562,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       speciesNames.length > 0 &&
       sequenceGap !== undefined &&
       timeseriesQueryData !== undefined,
+    refetchOnMount: 'always',
     staleTime: Infinity
   })
 
@@ -1636,8 +1573,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
     return hasPoints ? 'hasData' : 'noData'
   }, [heatmapData, isHeatmapLoading])
 
-  // Fetch sequence-aware daily activity data
-  // sequenceGap in queryKey ensures refetch when slider changes (backend fetches from metadata)
+  // Fetch sequence-aware daily activity data with the view's grouping interval.
   const { data: dailyActivityData } = useQuery({
     queryKey: [
       'sequenceAwareDailyActivity',
@@ -1666,6 +1602,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       return response.data
     },
     enabled: !!actualStudyId && speciesNames.length > 0 && sequenceGap !== undefined,
+    refetchOnMount: 'always',
     staleTime: Infinity
   })
 
@@ -1697,13 +1634,13 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
   const handleArcChange = setArc
 
   // Handle species selection changes
-  const handleSpeciesChange = useCallback((newSelectedSpecies) => {
-    // Ensure we have at least one species selected
-    if (newSelectedSpecies.length === 0) {
-      return
-    }
-    setSelectedSpecies(newSelectedSpecies)
-  }, [])
+  const handleSpeciesChange = useCallback(
+    (newSelectedSpecies) => {
+      if (newSelectedSpecies.length === 0) return
+      setConfiguredSpecies(newSelectedSpecies.map((species) => species.scientificName))
+    },
+    [setConfiguredSpecies]
+  )
 
   // Shared rail content — rendered either docked (lg+) or in a slide-over
   // (below lg). Defined once so both paths stay in sync.
@@ -1785,6 +1722,24 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
           </SettingsField>
         </SettingsSection>
         {showGallery && <ThumbnailBboxToggle studyId={actualStudyId} settingsSection />}
+        <SettingsSection title="Map">
+          <SettingsField
+            label="Map clustering"
+            description="Groups nearby markers when zoomed out. Turn off to show each location individually. Applies to Composition and Abundance views."
+            inline
+          >
+            <SegmentedControl
+              label="Map clustering"
+              value={mapClustering}
+              onChange={setMapClustering}
+              size="small"
+              options={[
+                { value: true, label: 'On' },
+                { value: false, label: 'Off' }
+              ]}
+            />
+          </SettingsField>
+        </SettingsSection>
       </ViewSettings>
       {speciesDistributionError ? (
         <div className="text-red-500 py-4 dark:text-red-400">
@@ -1793,6 +1748,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       ) : (
         <div className="relative flex flex-col flex-1 min-h-0">
           <ExploreFilters
+            actions={<ExploreViewActions ready={speciesInitialized && speciesNames.length > 0} />}
             dateRange={dateRange}
             fullExtent={fullExtent}
             setDateRange={setDateRange}
@@ -1877,6 +1833,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
                       onApplyAreaFilter={setAreaFilter}
                       mapRef={mapRef}
                       metric={metric}
+                      mapClustering={mapClustering}
                     />
                   )}
                 {heatmapStatus === 'noData' && !isHeatmapLoading && showMap && (
@@ -1999,7 +1956,9 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
                   palette={palette}
                   scientificToCommon={scientificToCommon}
                   timeMode={timeMode}
+                  setTimeMode={setTimeMode}
                   chartShape={chartShape}
+                  setChartShape={setChartShape}
                   chipSelection={chipSelection}
                   setChipSelection={setChipSelection}
                   arc={arc}

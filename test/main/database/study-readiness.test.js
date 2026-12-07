@@ -50,7 +50,7 @@ test('empty, current and older databases have explicit versions', () => {
     )
     const older = inspectDatabaseVersion(db)
     assert.equal(older.status, 'outdated')
-    assert.match(older.currentVersion, /^0017_/)
+    assert.equal(older.currentVersion, getMigrationManifest().entries.at(-2).tag)
   } finally {
     db.close()
   }
@@ -192,19 +192,21 @@ for (const alreadyAt17 of [false, true]) {
     const db = new Database(dbPath)
     migrate(drizzle(db), { migrationsFolder: copied })
     const initialHistory = db.prepare('SELECT * FROM __drizzle_migrations').all()
+    const nextIndex = entries.at(-1).idx + 1
+    const failureTag = `${String(nextIndex).padStart(4, '0')}_test_failure`
     journal.entries = [
       ...entries,
       {
-        idx: 19,
+        idx: nextIndex,
         version: '6',
         when: entries.at(-1).when + 1,
-        tag: '0019_test_failure',
+        tag: failureTag,
         breakpoints: true
       }
     ]
     writeFileSync(journalPath, JSON.stringify(journal))
     writeFileSync(
-      join(copied, '0019_test_failure.sql'),
+      join(copied, `${failureTag}.sql`),
       'CREATE TABLE rollback_probe (id TEXT);\n--> statement-breakpoint\nSELECT deliberately_missing_function();'
     )
     db.close()
