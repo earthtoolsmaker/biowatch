@@ -27,8 +27,8 @@ async function cleanupTestData(electronApp) {
  */
 async function waitForAppReady(electronApp) {
   const page = await electronApp.firstWindow()
-  // Wait for the sidebar to be visible (indicates app is ready)
-  await page.waitForSelector('[data-testid="studies-sidebar"]', {
+  // Startup opens the dashboard, even when no projects exist yet.
+  await page.waitForSelector('[data-testid="dashboard"]', {
     timeout: 30000
   })
 }

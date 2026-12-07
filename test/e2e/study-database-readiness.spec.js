@@ -74,13 +74,19 @@ test.beforeAll(async () => {
     env: { ...process.env, NODE_ENV: 'test' }
   })
   window = await electronApp.firstWindow()
-  await expect(window.getByTestId('studies-sidebar')).toBeVisible({ timeout: 30000 })
+  await expect(window.getByTestId('dashboard')).toBeVisible({ timeout: 30000 })
 })
 
 test.afterAll(async () => {
   await electronApp?.close()
   if (profile) rmSync(profile, { recursive: true, force: true })
 })
+
+async function openStudy(id) {
+  if (!(await window.getByTestId('dashboard').isVisible()))
+    await window.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await window.getByTestId(`study-item-${id}`).click()
+}
 
 test('startup isolates failures and a per-study retry restores access', async () => {
   const studies = await window.evaluate(() => window.api.getStudies())
@@ -91,13 +97,12 @@ test('startup isolates failures and a per-study retry restores access', async ()
     corrupt: 'migration-failed',
     legacy: 'ready'
   })
-  await window.getByTestId('study-item-legacy').click()
+  await openStudy('legacy')
   await window.getByRole('link', { name: 'Explore', exact: true }).click()
-  await expect(
-    window.getByRole('button', { name: 'Show filter charts', exact: true })
-  ).toBeVisible()
-  await window.getByRole('button', { name: 'Show filter charts', exact: true }).click()
-  await window.getByRole('button', { name: 'Clock', exact: true }).click()
+  await window.getByRole('button', { name: 'Explore settings', exact: true }).click()
+  await window.getByRole('button', { name: 'Show Time', exact: true }).click()
+  await window.getByRole('radio', { name: 'Clock', exact: true }).click()
+  await window.getByRole('button', { name: 'Close Explore settings', exact: true }).click()
   await expect(window.locator('[title="Daily activity — camera-local clock time"]')).toBeVisible()
   const legacyActivity = await window.evaluate(() =>
     window.api.getSequenceAwareDailyActivity({
@@ -110,12 +115,15 @@ test('startup isolates failures and a per-study retry restores access', async ()
   expect(legacyActivity.error).toBeUndefined()
   expect(legacyActivity.data.find((row) => row.hour === 20)['Vulpes vulpes']).toBe(1)
   expect(legacyActivity.data.find((row) => row.hour === 21)['Vulpes vulpes']).toBe(1)
-  await window.getByTestId('study-item-broken').click()
-  await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toBeVisible()
-  await expect(window.getByRole('navigation', { name: 'Tabs' })).toHaveCount(0)
+  await window.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(
     window.getByTestId('study-item-broken').getByLabel('Study unavailable')
   ).toBeVisible()
+  await openStudy('broken')
+  await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toBeVisible()
+  await expect(
+    window.getByRole('navigation', { name: 'Study navigation' }).getByRole('link')
+  ).toHaveCount(0)
   await expect(window.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
     'href',
     'https://www.earthtoolsmaker.org/contact/'
@@ -135,7 +143,9 @@ test('startup isolates failures and a per-study retry restores access', async ()
   await window.getByRole('button', { name: 'Copy diagnostic details' }).click()
   const diagnostics = JSON.parse(await window.evaluate(() => window.copiedDiagnostics))
   expect(diagnostics.studyId).toBe('broken')
-  expect(diagnostics.expectedVersion).toMatch(/^0018_/)
+  expect(diagnostics.expectedVersion).toBe(
+    require('../../src/main/database/migrations/meta/_journal.json').entries.at(-1).tag
+  )
   expect(diagnostics.currentVersion).toMatch(/^0016_/)
   expect(diagnostics.error).toContain('duplicate column name')
 
@@ -154,9 +164,13 @@ test('startup isolates failures and a per-study retry restores access', async ()
   await expect(window.getByRole('button', { name: 'Retry update', exact: true })).toBeEnabled()
   await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toBeVisible()
 
-  await window.getByTestId('study-item-healthy').click()
-  await expect(window.getByRole('navigation', { name: 'Tabs' })).toBeVisible()
-  await window.getByTestId('study-item-future').click()
+  await openStudy('healthy')
+  await expect(
+    window
+      .getByRole('navigation', { name: 'Study navigation' })
+      .getByRole('link', { name: 'Overview', exact: true })
+  ).toBeVisible()
+  await openStudy('future')
   await expect(
     window.getByRole('heading', { name: 'This study needs a newer Biowatch version' })
   ).toBeVisible()
@@ -165,12 +179,14 @@ test('startup isolates failures and a per-study retry restores access', async ()
     'newer'
   )
 
-  await window.getByTestId('study-item-corrupt').click()
+  await openStudy('corrupt')
   await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toBeVisible()
+  await window.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await window.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toHaveCount(
     0
   )
+  await window.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await window.getByTestId('add-study-btn').click()
   await expect(window.getByRole('heading', { name: 'This study couldn’t be opened' })).toHaveCount(
     0
@@ -183,9 +199,14 @@ test('startup isolates failures and a per-study retry restores access', async ()
     db.exec('ALTER TABLE media DROP COLUMN sourceTimestamp')
     db.close()
   `)
-  await window.getByTestId('study-item-broken').click()
+  await openStudy('broken')
   await window.getByRole('button', { name: 'Retry update', exact: true }).click()
-  await expect(window.getByRole('navigation', { name: 'Tabs' })).toBeVisible()
+  await expect(
+    window
+      .getByRole('navigation', { name: 'Study navigation' })
+      .getByRole('link', { name: 'Overview', exact: true })
+  ).toBeVisible()
+  await window.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(window.getByTestId('study-item-broken').getByLabel('Study unavailable')).toHaveCount(
     0
   )

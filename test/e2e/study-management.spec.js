@@ -5,12 +5,14 @@ test.describe('Study Management', () => {
   // Run demo-import.spec.js first, or ensure studies exist in userData.
 
   test.beforeEach(async ({ window }) => {
-    // Wait for the app to be ready
-    await expect(window.getByTestId('studies-sidebar')).toBeVisible({ timeout: 30000 })
+    await window.evaluate(() => {
+      window.location.hash = '#/'
+    })
+    await expect(window.getByTestId('dashboard')).toBeVisible({ timeout: 30000 })
 
     // Wait for studies to load and verify at least one exists
     const studiesList = window.getByTestId('studies-list')
-    await expect(studiesList.locator('a').first()).toBeVisible({ timeout: 10000 })
+    await expect(studiesList.getByTestId(/^study-item-/).first()).toBeVisible({ timeout: 10000 })
   })
 
   test('can search for studies', async ({ window }) => {
@@ -36,9 +38,9 @@ test.describe('Study Management', () => {
     await searchInput.clear()
     await window.waitForTimeout(300)
 
-    // Find a study item and right-click to open context menu
+    // Find a project card and right-click to open its context menu.
     const studiesList = window.getByTestId('studies-list')
-    const firstStudy = studiesList.locator('> div').first()
+    const firstStudy = studiesList.getByTestId(/^study-item-/).first()
 
     // Right-click to open context menu
     await firstStudy.click({ button: 'right' })
@@ -53,7 +55,7 @@ test.describe('Study Management', () => {
     await expect(window.getByTestId('study-context-menu')).not.toBeVisible()
 
     // The input should be focused for renaming
-    const renameInput = studiesList.locator('input[type="text"]')
+    const renameInput = studiesList.getByRole('textbox', { name: 'Project name', exact: true })
     await expect(renameInput).toBeVisible()
 
     // Clear and type a new name
@@ -64,13 +66,13 @@ test.describe('Study Management', () => {
     // Wait for UI to settle after rename
     await window.waitForTimeout(500)
 
-    // Verify the name changed in the sidebar
+    // Verify the project card reflects the persisted name.
     await expect(studiesList).toContainText('Renamed Study E2E', { timeout: 5000 })
 
     // Rename it back for consistency in other tests
     await firstStudy.click({ button: 'right' })
     await window.getByTestId('context-menu-rename').click()
-    const renameInputAgain = studiesList.locator('input[type="text"]')
+    const renameInputAgain = studiesList.getByRole('textbox', { name: 'Project name', exact: true })
     await renameInputAgain.clear()
     await renameInputAgain.fill('Demo')
     await renameInputAgain.press('Enter')
@@ -82,9 +84,9 @@ test.describe('Study Management', () => {
   })
 
   test('can open delete modal and cancel', async ({ window }) => {
-    // Find a study item and right-click to open context menu
+    // Find a project card and right-click to open its context menu.
     const studiesList = window.getByTestId('studies-list')
-    const firstStudy = studiesList.locator('> div').first()
+    const firstStudy = studiesList.getByTestId(/^study-item-/).first()
 
     // Right-click to open context menu
     await firstStudy.click({ button: 'right' })

@@ -67,9 +67,9 @@ test('creating an Explore view adds it to the sidebar and displays study species
     await navigation.getByRole('link', { name: 'Explore', exact: true }).click()
     await window.getByRole('button', { name: 'Save view', exact: true }).click()
 
-    // Keep the automatically generated name when the optional naming dialog opens.
-    const namingDialog = window.getByRole('dialog', { name: 'Rename view' })
-    await namingDialog.getByRole('button', { name: 'Rename', exact: true }).click()
+    // Keep the automatically generated name in the creation dialog.
+    const namingDialog = window.getByRole('dialog', { name: 'Create view' })
+    await namingDialog.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(namingDialog).not.toBeVisible()
 
     const savedView = navigation
