@@ -138,11 +138,14 @@ export default function Dashboard({ studies, isLoading, error }) {
                     </span>
                     <div>
                       <h2 className="text-sm font-semibold text-foreground">We’re here to help</h2>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Questions or ideas? Get in touch.</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Questions or ideas? Get in touch.
+                      </p>
                     </div>
                   </div>
                   <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                    Reach out for feature requests, bug reports or partnership. We would be happy to adapt the tools to your needs.
+                    Reach out for feature requests, bug reports or partnership. We would be happy to
+                    adapt the tools to your needs.
                   </p>
                   <a
                     href="mailto:earthtoolsmaker@gmail.com"
