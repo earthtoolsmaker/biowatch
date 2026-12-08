@@ -32,9 +32,9 @@ const test = base.extend({
   ]
 })
 
-const areaKey = 'areaFilter:location-click-test'
+const workspaceKey = 'exploreWorkspace:location-click-test'
 const readArea = (window) =>
-  window.evaluate((key) => JSON.parse(localStorage.getItem(key)), areaKey)
+  window.evaluate((key) => JSON.parse(localStorage.getItem(key)).areaFilter, workspaceKey)
 const readView = (window) =>
   window.evaluate(() => {
     const map = window.exploreLocationMap
@@ -171,10 +171,15 @@ test.describe('Explore location click', () => {
             window.exploreLocationMap.panTo([50.1, 4.1], { animate: false })
           )
           expect(await readArea(window)).toEqual(area)
-          await window.getByRole('button', { name: 'Clear area filter', exact: true }).click()
+          await window
+            .getByRole('group', { name: 'Explore filters' })
+            .getByRole('button', { name: 'Clear area filter', exact: true })
+            .click()
           expect(await readArea(window)).toBeNull()
           await expect(
-            window.getByRole('button', { name: 'Filter to this area', exact: true })
+            window
+              .locator('.leaflet-container')
+              .getByRole('button', { name: 'Filter to this area', exact: true })
           ).toHaveAttribute('aria-pressed', 'false')
           expect(errors).toEqual([])
         } finally {
@@ -187,7 +192,10 @@ test.describe('Explore location click', () => {
   test('replaces an existing filter, supports keyboard activation, and never zooms out', async ({
     window
   }) => {
-    await window.getByRole('button', { name: 'Filter to this area', exact: true }).click()
+    await window
+      .locator('.leaflet-container')
+      .getByRole('button', { name: 'Filter to this area', exact: true })
+      .click()
     const oldArea = await readArea(window)
     await settleMapLayout(window)
     await window.evaluate(() => window.exploreLocationMap.setView([50, 4], 18, { animate: false }))

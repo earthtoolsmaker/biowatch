@@ -214,7 +214,8 @@ describe('Database Schema and Integrity Tests', () => {
         'metadata',
         'model_outputs',
         'model_runs',
-        'observations'
+        'observations',
+        'views'
       ].sort()
 
       assert.deepEqual(tableNames, expectedTables, 'Should create all required tables')

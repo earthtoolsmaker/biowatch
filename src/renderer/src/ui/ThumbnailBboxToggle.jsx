@@ -2,19 +2,56 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { useShowThumbnailBboxes } from '../hooks/useShowThumbnailBboxes'
+import { useExploreConfiguration, useExploreField } from '../hooks/useExploreConfiguration'
+import SegmentedControl from './SegmentedControl'
+import { SettingsField, SettingsSection } from './ViewSettings'
 
 /**
  * Toggle for drawing AI-detected bounding boxes on gallery thumbnails. Hidden
- * when the study has no bbox observations. Per-study state via
- * useShowThumbnailBboxes. Extracted from GalleryDisplayStrip so the Explore
- * tab's control bar and the Media tab's strip share one implementation.
+ * when the study has no bbox observations. Explore owns a view-local value;
+ * Media uses its per-study preference. Both share the same control UI.
  *
  * On IPC failure `studyHasBboxes` falls back to false (toggle hidden) — the
  * safer default than a button that does nothing.
  */
-export default function ThumbnailBboxToggle({ studyId, leadingDivider = false }) {
-  const { showThumbnailBboxes, setShowThumbnailBboxes } = useShowThumbnailBboxes(studyId)
+export default function ThumbnailBboxToggle(props) {
+  const workspace = useExploreConfiguration()
+  return workspace ? (
+    <ExploreThumbnailBboxToggle {...props} />
+  ) : (
+    <StudyThumbnailBboxToggle {...props} />
+  )
+}
 
+function ExploreThumbnailBboxToggle(props) {
+  const [showThumbnailBboxes, setShowThumbnailBboxes] = useExploreField('showThumbnailBboxes')
+  return (
+    <ThumbnailBboxControl
+      {...props}
+      showThumbnailBboxes={showThumbnailBboxes}
+      setShowThumbnailBboxes={setShowThumbnailBboxes}
+    />
+  )
+}
+
+function StudyThumbnailBboxToggle(props) {
+  const { showThumbnailBboxes, setShowThumbnailBboxes } = useShowThumbnailBboxes(props.studyId)
+  return (
+    <ThumbnailBboxControl
+      {...props}
+      showThumbnailBboxes={showThumbnailBboxes}
+      setShowThumbnailBboxes={setShowThumbnailBboxes}
+    />
+  )
+}
+
+function ThumbnailBboxControl({
+  studyId,
+  leadingDivider = false,
+  settingsSection = false,
+  showThumbnailBboxes,
+  setShowThumbnailBboxes
+}) {
   const { data: studyHasBboxes = false } = useQuery({
     queryKey: ['studyHasAnyBboxes', studyId],
     queryFn: async () => {
@@ -30,6 +67,29 @@ export default function ThumbnailBboxToggle({ studyId, leadingDivider = false })
 
   if (!studyHasBboxes) return null
 
+  if (settingsSection) {
+    return (
+      <SettingsSection title="Gallery">
+        <SettingsField
+          label="Bounding boxes"
+          description="Outlines AI-detected animals on each thumbnail."
+          inline
+        >
+          <SegmentedControl
+            label="Bounding boxes"
+            value={showThumbnailBboxes}
+            onChange={setShowThumbnailBboxes}
+            size="small"
+            options={[
+              { value: true, label: 'On' },
+              { value: false, label: 'Off' }
+            ]}
+          />
+        </SettingsField>
+      </SettingsSection>
+    )
+  }
+
   return (
     <>
       {/* Optional leading divider — lives inside the component so it appears
@@ -40,12 +100,13 @@ export default function ThumbnailBboxToggle({ studyId, leadingDivider = false })
         <Tooltip.Trigger asChild>
           <button
             onClick={() => setShowThumbnailBboxes((prev) => !prev)}
-            className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${
+            className={`w-7 h-7 justify-center rounded-md flex items-center transition-colors ${
               showThumbnailBboxes
                 ? 'text-blue-600 bg-blue-50 hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-500/15 dark:hover:bg-blue-500/25'
                 : 'text-muted-foreground hover:bg-accent'
             }`}
             aria-label={showThumbnailBboxes ? 'Hide bounding boxes' : 'Show bounding boxes'}
+            aria-pressed={showThumbnailBboxes}
           >
             {showThumbnailBboxes ? <Eye size={16} /> : <EyeOff size={16} />}
           </button>

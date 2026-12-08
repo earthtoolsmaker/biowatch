@@ -24,7 +24,8 @@ export default function FilterChartsToggle({
   dayFilterLabel = null,
   dateFilterLabel = null,
   areaFilterLabel = null,
-  onResetFilters = null
+  onResetFilters = null,
+  showLabel = false
 }) {
   const { showFilterCharts, setShowFilterCharts } = useShowFilterCharts(studyId)
 
@@ -35,14 +36,16 @@ export default function FilterChartsToggle({
       <HoverCard.Trigger asChild>
         <button
           onClick={() => setShowFilterCharts((prev) => !prev)}
-          className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors relative ${
+          className={`${showLabel ? 'w-full px-3 py-2 gap-2 text-sm justify-start' : 'w-7 h-7 justify-center'} rounded-md flex items-center transition-colors relative ${
             showFilterCharts
               ? 'text-blue-600 bg-blue-50 hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-500/15 dark:hover:bg-blue-500/25'
               : 'text-muted-foreground hover:bg-accent'
           }`}
           aria-label={showFilterCharts ? 'Hide filter charts' : 'Show filter charts'}
+          aria-pressed={showFilterCharts}
         >
           <Activity size={16} />
+          {showLabel && <span>Activity charts</span>}
           {isFiltering && (
             <span
               className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-blue-500 ring-1 ring-background"

@@ -5,6 +5,8 @@ import * as Tooltip from '@radix-ui/react-tooltip'
 import L from 'leaflet'
 import '../../../src/renderer/src/assets/main.css'
 import Explore from '../../../src/renderer/src/explore'
+import ExploreWorkspace from '../../../src/renderer/src/ExploreWorkspace'
+import { defaultExploreConfiguration } from '../../../src/shared/exploreView'
 
 // Mount the actual Explore screen with deterministic IPC responses. All chart
 // queries still run through their production React Query keys and bbox inputs.
@@ -49,6 +51,7 @@ L.Marker.addInitHook(function () {
   })
 })
 window.api = {
+  listViews: async () => [],
   getImportStatus: async () => ({ isRunning: false, done: 0 }),
   getSequenceGap: async () => ({ data: 60 }),
   getBestImagePerSpecies: async () => ({ data: [] }),
@@ -77,15 +80,22 @@ window.api = {
     ),
   getSequenceAwareHeatmap: (query) => respond('heatmap', query, { locations })
 }
-localStorage.removeItem(`areaFilter:${studyId}`)
-localStorage.setItem(`showFilterCharts:${studyId}`, 'true')
-localStorage.setItem(`mapEncoding:${studyId}`, 'pies')
+localStorage.setItem(
+  `exploreWorkspace:${studyId}`,
+  JSON.stringify({
+    ...defaultExploreConfiguration(60, true),
+    viewMode: 'map',
+    showFilterCharts: true
+  })
+)
 
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={['/?view=map']}>
       <Tooltip.Provider delayDuration={0}>
-        <Explore studyId={studyId} studyData={{ name: 'Location click test' }} />
+        <ExploreWorkspace studyId={studyId}>
+          <Explore studyId={studyId} studyData={{ name: 'Location click test' }} />
+        </ExploreWorkspace>
       </Tooltip.Provider>
     </MemoryRouter>
   </QueryClientProvider>

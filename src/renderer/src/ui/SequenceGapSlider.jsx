@@ -63,12 +63,6 @@ export function SequenceGapSlider({
   if (variant === 'compact') {
     return (
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <Layers
-          size={16}
-          className={
-            dragValue !== null ? 'text-blue-500 dark:text-blue-400' : 'text-muted-foreground'
-          }
-        />
         <Tooltip.Root open={isDragging || hoverOpen} onOpenChange={setHoverOpen}>
           <Tooltip.Trigger asChild>
             <input

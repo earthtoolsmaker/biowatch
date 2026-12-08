@@ -12,7 +12,7 @@ import {
 import { formatStatNumber, formatSpan, formatRangeShort } from '../overview/utils/formatStats'
 
 /**
- * Hover card for a study list row in the sidebar. Shows title, description,
+ * Hover card for a study picker row. Shows title, description,
  * a compact KPI strip, and a contributors byline. Stats are fetched lazily
  * on first hover and cached for the session.
  *

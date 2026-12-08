@@ -134,6 +134,13 @@
       "when": 1794240394048,
       "tag": "0018_backfill_camera_local_time",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1795431766596,
+      "tag": "0019_create_views",
+      "breakpoints": true
     }
   ]
 }

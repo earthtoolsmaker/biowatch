@@ -1,18 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import * as Popover from '@radix-ui/react-popover'
 import { Maximize2, X } from 'lucide-react'
 import { DailyActivityPolar, DailyActivityLine } from './clock'
-import ChartShapeToggle from './chartShapeToggle'
-import HourRangePicker from './HourRangePicker'
 import TimeModeToggle from './TimeModeToggle'
+import ChartShapeToggle from './chartShapeToggle'
 import { SpeciesName } from './timeseries'
-import {
-  DAY_PERIOD_ORDER,
-  SOLAR_DAY_PERIOD_PRESETS,
-  formatRange,
-  selectSolarPeriod
-} from '../utils/dayPeriods'
 import { NORMALIZATION_RAI_100 } from '../../../shared/analysisMetric.js'
 
 /** Compact mode filters hours; expanded mode explains the full daily profile. */
@@ -33,8 +25,7 @@ export default function DailyActivityPanel({
   arc,
   onArcChange,
   timeRange,
-  visualRanges,
-  onRangesChange
+  visualRanges
 }) {
   const [expanded, setExpanded] = useState(false)
   const dialogRef = useRef(null)
@@ -45,8 +36,6 @@ export default function DailyActivityPanel({
     const previousFocus = document.activeElement
     closeRef.current?.focus()
     const onKeyDown = (event) => {
-      // The first Escape dismisses the time picker, not the whole chart.
-      if (document.querySelector('[data-radix-popper-content-wrapper]')) return
       if (event.key === 'Escape') setExpanded(false)
       if (event.key === 'Tab') {
         const controls = dialogRef.current.querySelectorAll('button, input, [tabindex="0"]')
@@ -105,9 +94,10 @@ export default function DailyActivityPanel({
         selectedSpecies={selectedSpecies}
         palette={palette}
         timeMode={timeMode}
+        showExactValues={expandedChart}
         periodSelection={expandedChart ? undefined : chipSelection}
         onPeriodSelectionChange={expandedChart ? undefined : setChipSelection}
-        onChange={onArcChange}
+        onChange={expandedChart ? undefined : onArcChange}
         startTime={arc.start}
         endTime={arc.end}
         mode={timeMode === 'solar' || timeRange.ranges.length > 1 ? 'chips' : 'drag'}
@@ -124,133 +114,12 @@ export default function DailyActivityPanel({
         selectedSpecies={selectedSpecies}
         palette={palette}
         timeMode={timeMode}
+        showExactValues={expandedChart}
         periodSelection={expandedChart ? undefined : chipSelection}
         onPeriodSelectionChange={expandedChart ? undefined : setChipSelection}
         selectedRanges={expandedChart ? [] : visualRanges}
         onArcChange={!expandedChart && timeMode === 'clock' ? onArcChange : undefined}
       />
-    )
-
-  const hasHourFilter = timeRange.ranges.length > 0
-  const solarSelectionLabel = !hasHourFilter
-    ? 'All periods'
-    : chipSelection.size
-      ? DAY_PERIOD_ORDER.filter((key) => chipSelection.has(key))
-          .map((key) => SOLAR_DAY_PERIOD_PRESETS[key].label)
-          .join(', ')
-      : 'Custom solar selection'
-  const picker = (onExpand) =>
-    timeMode === 'clock' ? (
-      <HourRangePicker
-        ranges={hasHourFilter ? visualRanges : []}
-        onChange={onRangesChange}
-        onExpand={onExpand}
-      />
-    ) : (
-      <div
-        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border py-0.5 text-[10px] font-medium ${
-          !hasHourFilter && !onExpand ? 'px-2' : 'pl-2 pr-1'
-        } ${
-          hasHourFilter
-            ? 'text-blue-700 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-500/15 border-blue-200/70 dark:border-blue-500/30'
-            : 'text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-500/10 border-slate-200/70 dark:border-slate-500/30'
-        }`}
-      >
-        <Popover.Root>
-          <Popover.Trigger asChild>
-            <button
-              type="button"
-              aria-label="Change solar periods"
-              title="Change solar periods"
-              className={`min-w-0 truncate cursor-pointer rounded-full px-1 -mx-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-blue-400 ${
-                hasHourFilter
-                  ? 'hover:bg-blue-200/70 dark:hover:bg-blue-500/30 data-[state=open]:bg-blue-200/70 dark:data-[state=open]:bg-blue-500/30'
-                  : 'hover:bg-slate-200/70 hover:text-blue-700 dark:hover:bg-slate-500/30 dark:hover:text-blue-300 data-[state=open]:bg-slate-200/70 dark:data-[state=open]:bg-slate-500/30'
-              }`}
-            >
-              {solarSelectionLabel}
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              side="bottom"
-              sideOffset={6}
-              collisionPadding={12}
-              aria-label="Solar periods"
-              className="z-[10000] w-72 max-w-[calc(100vw-24px)] rounded-lg border border-border bg-card p-3 text-popover-foreground shadow-md"
-            >
-              <p className="mb-2 text-xs font-medium">Solar periods</p>
-              <div
-                role="group"
-                aria-label="Selected solar periods"
-                className="grid grid-cols-2 gap-2"
-              >
-                {DAY_PERIOD_ORDER.map((key) => {
-                  const period = SOLAR_DAY_PERIOD_PRESETS[key]
-                  const selected = chipSelection.has(key)
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-label={period.label}
-                      aria-pressed={selected}
-                      title={period.description}
-                      onClick={() => setChipSelection(selectSolarPeriod(chipSelection, key, true))}
-                      className={`cursor-pointer rounded-md border px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                        selected
-                          ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-blue-300'
-                          : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
-                      }`}
-                    >
-                      <span className="block text-xs font-medium">{period.label}</span>
-                      <span className="block text-[10px] tabular-nums">
-                        {formatRange(period.range)}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              <p className="mt-2 text-[10px] text-muted-foreground">
-                Combine periods by toggling them on or off. Times are normalized solar hours, not
-                local clock time.
-              </p>
-              <button
-                type="button"
-                onClick={() => onRangesChange([])}
-                className="mt-2 cursor-pointer text-xs text-blue-600 hover:underline dark:text-blue-400"
-              >
-                All periods
-              </button>
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-        {onExpand && (
-          <button
-            type="button"
-            onClick={onExpand}
-            aria-label="Expand daily activity"
-            title="Expand daily activity"
-            className={`flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
-              hasHourFilter
-                ? 'hover:bg-blue-200/70 dark:hover:bg-blue-500/30'
-                : 'hover:bg-slate-200/70 dark:hover:bg-slate-500/30'
-            }`}
-          >
-            <Maximize2 size={9} strokeWidth={2.5} />
-          </button>
-        )}
-        {hasHourFilter && (
-          <button
-            type="button"
-            onClick={() => onRangesChange([])}
-            aria-label="Clear time filter"
-            title="Show all periods"
-            className="flex h-3.5 w-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-blue-200/70 dark:hover:bg-blue-500/30 transition-colors"
-          >
-            <X size={10} strokeWidth={2.5} />
-          </button>
-        )}
-      </div>
     )
 
   return (
@@ -261,19 +130,26 @@ export default function DailyActivityPanel({
             ? 'Daily activity — normalized solar hours'
             : 'Daily activity — camera-local clock time'
         }
-        className="w-[250px] shrink-0 h-full rounded border border-border flex flex-col relative"
+        className="w-[280px] shrink-0 h-full rounded border border-border flex flex-col relative"
       >
-        <div className="flex justify-center px-2 pt-1">{picker(() => setExpanded(true))}</div>
-        <div className="flex-1 min-h-0 relative overflow-y-auto">{chart()}</div>
-        <div className="flex items-center justify-between px-2 pb-1.5 gap-2">
-          <TimeModeToggle mode={timeMode} onChange={setTimeMode} />
-          <ChartShapeToggle value={chartShape} onChange={setChartShape} />
+        <div className="flex items-center justify-between px-2 pt-1 text-[10px] text-muted-foreground">
+          <span>Daily activity</span>
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-label="Expand daily activity"
+            title="Expand daily activity"
+            className="rounded p-1 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <Maximize2 size={12} />
+          </button>
         </div>
+        <div className="flex-1 min-h-0 relative overflow-y-auto">{chart()}</div>
       </div>
       {expanded &&
         createPortal(
           <div
-            className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8"
+            className="fixed inset-0 z-[5000] bg-black/50 flex items-center justify-center p-8 sm:px-16 lg:px-24"
             onClick={() => setExpanded(false)}
           >
             <div
@@ -281,13 +157,13 @@ export default function DailyActivityPanel({
               role="dialog"
               aria-modal="true"
               aria-label="Daily activity"
-              className="bg-card rounded-lg shadow-xl w-full h-full flex flex-col min-h-0"
+              className="bg-card rounded-lg shadow-xl w-full h-[min(80vh,50vw)] min-h-[360px] flex flex-col"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="px-5 pt-4 pb-3 flex flex-wrap items-center gap-4 border-b border-border">
                 <h2 className="text-sm font-semibold text-foreground">Daily activity</h2>
-                <TimeModeToggle mode={timeMode} onChange={setTimeMode} />
-                <ChartShapeToggle value={chartShape} onChange={setChartShape} />
+                <TimeModeToggle mode={timeMode} onChange={setTimeMode} size="small" />
+                <ChartShapeToggle value={chartShape} onChange={setChartShape} size="small" />
                 <button
                   ref={closeRef}
                   type="button"

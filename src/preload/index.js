@@ -18,6 +18,26 @@ const api = {
   getStudies: async () => {
     return await electronAPI.ipcRenderer.invoke('studies:list')
   },
+  listViews: async (studyId) => {
+    const response = await electronAPI.ipcRenderer.invoke('views:list', studyId)
+    if (response.error) throw new Error(response.error)
+    return response.data
+  },
+  createView: async (studyId, configuration) => {
+    const response = await electronAPI.ipcRenderer.invoke('views:create', studyId, configuration)
+    if (response.error) throw new Error(response.error)
+    return response.data
+  },
+  updateView: async (studyId, viewId, patch) => {
+    const response = await electronAPI.ipcRenderer.invoke('views:update', studyId, viewId, patch)
+    if (response.error) throw new Error(response.error)
+    return response.data
+  },
+  deleteView: async (studyId, viewId) => {
+    const response = await electronAPI.ipcRenderer.invoke('views:delete', studyId, viewId)
+    if (response.error) throw new Error(response.error)
+    return response.data
+  },
   retryStudyDatabaseUpdate: async (studyId) => {
     const response = await electronAPI.ipcRenderer.invoke('study:retry-database-update', studyId)
     if (response.error) throw new Error(response.error)

@@ -60,6 +60,7 @@ export default function SelectedSpeciesChips({
   onRemove,
   onOpen = () => {},
   compact = false,
+  showAll = false,
   studyId = null
 }) {
   const containerRef = useRef(null)
@@ -89,7 +90,7 @@ export default function SelectedSpeciesChips({
   const imageDataFor = (scientificName) => speciesImageMap[scientificName] || { scientificName }
 
   useLayoutEffect(() => {
-    if (compact) return
+    if (compact || showAll) return
     const container = containerRef.current
     const measure = measureRef.current
     if (!container || !measure) return
@@ -116,7 +117,7 @@ export default function SelectedSpeciesChips({
     const observer = new ResizeObserver(recompute)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [compact, selectedSpecies, scientificToCommon])
+  }, [compact, showAll, selectedSpecies, scientificToCommon])
 
   if (!selectedSpecies || selectedSpecies.length === 0) return null
 
@@ -135,7 +136,7 @@ export default function SelectedSpeciesChips({
           type="button"
           onClick={onOpen}
           aria-label="Show species panel"
-          className="inline-flex items-center gap-1.5 h-7 rounded-full border border-border bg-card px-2.5 text-sm text-foreground flex-shrink-0 cursor-default hover:bg-accent"
+          className="inline-flex items-center gap-1.5 h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground flex-shrink-0 cursor-default hover:bg-accent"
         >
           <span
             className="w-2 h-2 rounded-full flex-shrink-0"
@@ -165,17 +166,21 @@ export default function SelectedSpeciesChips({
   }
 
   const removable = selectedSpecies.length > 1
-  const showCountFallback = visibleCount === 0
-  const visible = selectedSpecies.slice(0, visibleCount)
-  const overflowSpecies = selectedSpecies.slice(visibleCount)
+  const count = showAll ? selectedSpecies.length : visibleCount
+  const showCountFallback = count === 0
+  const visible = selectedSpecies.slice(0, count)
+  const overflowSpecies = selectedSpecies.slice(count)
 
   // pr-1.5 leaves room for the × button; without it, match the left padding.
   const chipClass = `inline-flex items-center gap-1.5 h-7 rounded-full border border-border bg-card pl-2.5 ${
     removable ? 'pr-1.5' : 'pr-2.5'
-  } text-sm text-foreground flex-shrink-0 max-w-[12rem] cursor-default`
+  } text-xs text-foreground flex-shrink-0 max-w-[12rem] cursor-default`
 
   return (
-    <div ref={containerRef} className="flex-1 min-w-0 flex items-center gap-1.5 overflow-hidden">
+    <div
+      ref={containerRef}
+      className={`flex items-center gap-1.5 ${showAll ? 'shrink-0' : 'flex-1 min-w-0 overflow-hidden'}`}
+    >
       {/* Hidden measurer — all chips at natural width, off-flow. */}
       <div
         ref={measureRef}
@@ -198,7 +203,12 @@ export default function SelectedSpeciesChips({
           {visible.map((species, index) => {
             const label = labelFor(species)
             return (
-              <HoverCard.Root key={species.scientificName} openDelay={250} closeDelay={150}>
+              <HoverCard.Root
+                key={species.scientificName}
+                open={showAll ? false : undefined}
+                openDelay={250}
+                closeDelay={150}
+              >
                 <HoverCard.Trigger asChild>
                   <span className={chipClass}>
                     <span
@@ -241,7 +251,7 @@ export default function SelectedSpeciesChips({
           {overflowSpecies.length > 0 && (
             <HoverCard.Root openDelay={150} closeDelay={0}>
               <HoverCard.Trigger asChild>
-                <span className="inline-flex items-center h-7 rounded-full border border-border bg-card px-2.5 text-sm text-muted-foreground tabular-nums flex-shrink-0 cursor-default">
+                <span className="inline-flex items-center h-7 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground tabular-nums flex-shrink-0 cursor-default">
                   +{overflowSpecies.length}
                 </span>
               </HoverCard.Trigger>

@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover'
-import { Maximize2, X } from 'lucide-react'
+import { Clock, Maximize2, X } from 'lucide-react'
 import { formatHour, formatRange } from '../utils/dayPeriods'
 
 // Keep a text draft in the input until blur/Enter, rather than querying on
@@ -41,7 +41,17 @@ function HourInput({ value, onChange, label }) {
 }
 
 /** Precise camera-local clock ranges for the compact and expanded daily chart. */
-export default function HourRangePicker({ ranges, onChange, onExpand }) {
+export default function HourRangePicker({
+  ranges,
+  onChange,
+  timeMode = 'clock',
+  onTimeSelected = onChange,
+  setPickerMode,
+  pickerOpen,
+  onPickerOpenChange,
+  onExpand,
+  toolbar = false
+}) {
   const cleared = ranges.length === 0
   const displayedRanges = cleared ? [{ start: 0, end: 24 }] : ranges
   const label = displayedRanges.map(formatRange).join(', ')
@@ -51,34 +61,38 @@ export default function HourRangePicker({ ranges, onChange, onExpand }) {
     )
     // Matching endpoints and 00:00 → 24:00 mean all hours, just as dragging
     // a full ring does. Don't apply the drag helper's rounding tolerance here.
-    onChange(
+    onTimeSelected(
       next.some(({ start, end }) => start === end || Math.abs(end - start) === 24) ? [] : next
     )
   }
 
   return (
     <div
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border py-0.5 text-[10px] font-medium ${
-        cleared && !onExpand ? 'px-2' : 'pl-2 pr-1'
-      } ${
-        cleared
-          ? 'text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-500/10 border-slate-200/70 dark:border-slate-500/30'
-          : 'text-blue-700 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-500/15 border-blue-200/70 dark:border-blue-500/30'
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border ${
+        toolbar
+          ? 'h-7 shrink-0 border-border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-accent'
+          : `font-medium py-0.5 ${cleared && !onExpand ? 'px-2' : 'pl-2 pr-1'} ${
+              cleared
+                ? 'text-slate-500 dark:text-slate-400 bg-slate-50/90 dark:bg-slate-500/10 border-slate-200/70 dark:border-slate-500/30'
+                : 'text-blue-700 dark:text-blue-300 bg-blue-50/90 dark:bg-blue-500/15 border-blue-200/70 dark:border-blue-500/30'
+            }`
       }`}
     >
-      <Popover.Root>
+      <Popover.Root open={pickerOpen} onOpenChange={onPickerOpenChange}>
         <Popover.Trigger asChild>
           <button
             type="button"
             aria-label="Change time range"
             title={`${label} (camera-local clock time)`}
-            className={`min-w-0 truncate cursor-pointer rounded-full px-1 -mx-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-blue-400 ${
-              cleared
-                ? 'hover:bg-slate-200/70 hover:text-blue-700 dark:hover:bg-slate-500/30 dark:hover:text-blue-300 data-[state=open]:bg-slate-200/70 dark:data-[state=open]:bg-slate-500/30'
-                : 'hover:bg-blue-200/70 dark:hover:bg-blue-500/30 data-[state=open]:bg-blue-200/70 dark:data-[state=open]:bg-blue-500/30'
-            }`}
+            className={`inline-flex items-center gap-1.5 min-w-0 truncate cursor-pointer rounded-full px-1 -mx-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-blue-400 ${toolbar ? 'hover:bg-accent data-[state=open]:bg-accent' : cleared ? 'hover:bg-slate-200/70 hover:text-blue-700 dark:hover:bg-slate-500/30 dark:hover:text-blue-300 data-[state=open]:bg-slate-200/70 dark:data-[state=open]:bg-slate-500/30' : 'hover:bg-blue-200/70 dark:hover:bg-blue-500/30 data-[state=open]:bg-blue-200/70 dark:data-[state=open]:bg-blue-500/30'}`}
           >
-            {label}
+            {toolbar && (
+              <Clock
+                size={13}
+                className={`shrink-0 ${cleared ? 'text-muted-foreground' : 'text-blue-600 dark:text-blue-400'}`}
+              />
+            )}
+            {toolbar && cleared ? 'Entire day' : label}
           </button>
         </Popover.Trigger>
         <Popover.Portal>
@@ -87,8 +101,31 @@ export default function HourRangePicker({ ranges, onChange, onExpand }) {
             sideOffset={6}
             collisionPadding={12}
             aria-label="Time range"
-            className="z-[10000] max-w-[calc(100vw-24px)] rounded-lg border border-border bg-card p-3 text-popover-foreground shadow-md"
+            className="z-[10000] w-72 max-w-[calc(100vw-24px)] rounded-lg border border-border bg-card p-3 text-popover-foreground shadow-md"
           >
+            <p className="mb-2 text-xs font-medium">Time of day</p>
+            <div
+              className="mb-3 flex rounded-md border border-border p-0.5"
+              role="group"
+              aria-label="Time mode"
+            >
+              <button
+                type="button"
+                onClick={() => setPickerMode?.('solar')}
+                aria-pressed={timeMode === 'solar'}
+                className={`flex-1 rounded px-2 py-1 text-xs ${timeMode === 'solar' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+              >
+                Solar
+              </button>
+              <button
+                type="button"
+                onClick={() => setPickerMode?.('clock')}
+                aria-pressed={timeMode === 'clock'}
+                className={`flex-1 rounded px-2 py-1 text-xs ${timeMode === 'clock' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+              >
+                Clock
+              </button>
+            </div>
             <p className="mb-2 text-xs font-medium">Camera-local clock time</p>
             <div className="flex flex-col gap-2">
               {displayedRanges.map((range, index) => (
@@ -112,10 +149,10 @@ export default function HourRangePicker({ ranges, onChange, onExpand }) {
             </p>
             <button
               type="button"
-              onClick={() => onChange([])}
+              onClick={() => onTimeSelected([])}
               className="mt-2 text-xs text-blue-600 hover:underline dark:text-blue-400"
             >
-              All hours
+              Entire day
             </button>
           </Popover.Content>
         </Popover.Portal>

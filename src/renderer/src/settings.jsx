@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { BrainCircuit, Info, Loader2, Settings, Settings2 } from 'lucide-react'
 import MlZoo from './models'
 import { modelZoo } from '../../shared/mlmodels'
-import { Tab } from './ui/Tab'
+import { Sidebar, SidebarLink } from './ui/Sidebar'
 import Diagnostics from './Diagnostics'
 import SettingsInfo from './SettingsInfo'
 import Appearance from './settings/Appearance'
@@ -100,7 +100,7 @@ export default function SettingsPage() {
     navigate('/settings/advanced')
   }
 
-  // Poll model download status to show spinner on AI Models tab
+  // Poll model download status to show a spinner in the AI Models navigation item
   const { data: modelDownloadStatus } = useQuery({
     queryKey: ['modelGlobalDownloadStatus'],
     queryFn: () => window.api.getGlobalModelDownloadStatus(),
@@ -109,10 +109,13 @@ export default function SettingsPage() {
   const isModelDownloading = modelDownloadStatus?.isDownloading
 
   return (
-    <div className="flex gap-4 flex-col h-full">
-      <header className="w-full border-b border-border sticky top-0 bg-card z-10">
-        <nav aria-label="Tabs" className="-mb-px flex space-x-8 px-4">
-          <Tab
+    <div className="flex h-full min-w-0 overflow-hidden">
+      <Sidebar>
+        <nav
+          aria-label="Settings navigation"
+          className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1"
+        >
+          <SidebarLink
             to="/settings/ml_zoo"
             icon={BrainCircuit}
             indicator={
@@ -122,21 +125,21 @@ export default function SettingsPage() {
             }
           >
             AI Models
-          </Tab>
-          <Tab to="/settings/general" icon={Settings}>
+          </SidebarLink>
+          <SidebarLink to="/settings/general" icon={Settings}>
             General
-          </Tab>
-          <Tab to="/settings/info" icon={Info}>
+          </SidebarLink>
+          <SidebarLink to="/settings/info" icon={Info}>
             Info
-          </Tab>
+          </SidebarLink>
           {showAdvanced && (
-            <Tab to="/settings/advanced" icon={Settings2}>
+            <SidebarLink to="/settings/advanced" icon={Settings2}>
               Advanced
-            </Tab>
+            </SidebarLink>
           )}
         </nav>
-      </header>
-      <div className="flex-1 overflow-y-auto pb-4">
+      </Sidebar>
+      <div className="flex-1 min-w-0 overflow-y-auto h-full pb-4">
         <Routes>
           <Route
             path="general"

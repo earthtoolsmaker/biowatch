@@ -75,7 +75,7 @@ function fixture(t) {
       db.close()
       const result = await migrateStudyDatabase(id, dbPath, migrationsPath)
       assert.equal(result.success, true, result.error?.message)
-      assert.equal(result.database.currentVersion, '0018_backfill_camera_local_time')
+      assert.equal(result.database.currentVersion, journal.entries.at(-1).tag)
       return result
     }
   }

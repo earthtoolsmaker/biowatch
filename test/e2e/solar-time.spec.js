@@ -75,7 +75,7 @@ test.afterAll(async () => {
   if (profile) rmSync(profile, { recursive: true, force: true })
 })
 
-test('real IPC agrees on solar bins and filtering; shared mode/selection survives navigation and reload', async () => {
+test('real IPC agrees on solar bins; Explore filters persist independently from Media', async () => {
   const result = await window.evaluate(async () => {
     const clock = await window.api.getSequenceAwareDailyActivity({
       studyId: 'solar',
@@ -102,35 +102,41 @@ test('real IPC agrees on solar bins and filtering; shared mode/selection survive
   expect(result.filtered.data.sequences.flatMap((s) => s.items).length).toBeGreaterThan(0)
 
   await window.getByRole('link', { name: 'Explore', exact: true }).click()
-  const show = window.getByRole('button', { name: 'Show filter charts', exact: true })
-  await expect(show).toBeVisible()
   // This gate requires all 10 detections. Weekly-label bounds would lose the
   // final week, leave only 5, and incorrectly hide the hovercard activity.
   await window.locator('.group[data-state]').filter({ hasText: 'Vulpes vulpes' }).first().hover()
   await expect(window.getByText('Activity patterns · Solar Time', { exact: true })).toBeVisible()
-  await show.click()
-  await expect(window.getByRole('button', { name: 'Solar', exact: true })).toHaveAttribute(
-    'aria-pressed',
+  await window.getByRole('button', { name: 'Explore settings', exact: true }).click()
+  await window.getByRole('button', { name: 'Show Time', exact: true }).click()
+  await expect(window.getByRole('radio', { name: 'Solar', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true'
   )
-  await expect(window.getByText('Solar hours: sunrise', { exact: false })).toHaveCount(0)
-  const saved = () => window.evaluate(() => JSON.parse(localStorage.getItem('timeFilter:solar')))
-  expect(await saved()).toBeNull()
+  await window.getByRole('button', { name: 'Close Explore settings', exact: true }).click()
+  const saved = () =>
+    window.evaluate(() => JSON.parse(localStorage.getItem('exploreWorkspace:solar')).timeFilter)
+  const mediaSaved = () =>
+    window.evaluate(() => JSON.parse(localStorage.getItem('timeFilter:solar')))
+  expect((await saved()).selection.keys).toEqual([])
+  expect(await mediaSaved()).toBeNull()
   const panel = window.locator('[title="Daily activity — normalized solar hours"]')
   const circle = panel.getByTestId('time-filter-circle')
   await expect(circle).toHaveAttribute(
     'data-selected-ranges',
     JSON.stringify([{ start: 0, end: 24 }])
   )
+  await window.getByRole('button', { name: 'Change solar periods', exact: true }).click()
+  const picker = window.getByRole('dialog', { name: 'Solar periods' })
   for (const name of ['Dawn', 'Day', 'Dusk', 'Night']) {
-    const icon = panel.getByRole('button', { name, exact: true })
-    await expect(icon).toHaveAttribute('aria-pressed', 'false')
-    await icon.click()
+    const period = picker.getByRole('button', { name, exact: true })
+    await expect(period).toHaveAttribute('aria-pressed', 'false')
+    await period.click()
     expect((await saved()).selection.keys).toEqual([name.toLowerCase()])
-    await icon.click()
+    await period.click()
     expect((await saved()).selection.keys).toEqual([])
   }
-  await panel.getByRole('button', { name: 'Show all hours', exact: true }).click()
+  await picker.getByRole('button', { name: 'Entire day', exact: true }).click()
+  await window.keyboard.press('Escape')
   expect((await saved()).selection.keys).toEqual([])
   await expect(circle).toHaveAttribute(
     'data-selected-ranges',
@@ -191,28 +197,14 @@ test('real IPC agrees on solar bins and filtering; shared mode/selection survive
     JSON.stringify([{ start: 7, end: 17 }])
   )
   await expect(circle.locator('text')).toHaveCount(0)
-  const box = await circle.boundingBox()
-  const positions = await Promise.all(
-    ['Night', 'Dawn', 'Day', 'Dusk'].map((name) =>
-      panel.getByRole('button', { name, exact: true }).boundingBox()
-    )
-  )
-  expect(positions[0].y).toBeLessThan(box.y + box.height / 2)
-  expect(positions[1].x).toBeGreaterThan(box.x + box.width / 2)
-  expect(positions[2].y).toBeGreaterThan(box.y + box.height / 2)
-  expect(positions[3].x).toBeLessThan(box.x + box.width / 2)
-  // Compact activity controls sit below the chart.
-  expect(
-    (await panel.getByRole('button', { name: 'Solar', exact: true }).boundingBox()).y
-  ).toBeGreaterThanOrEqual(box.y + box.height)
   const screenshot = test.info().outputPath('solar-period-controls.png')
   await window.screenshot({ path: screenshot })
   await test.info().attach('solar-period-controls', { path: screenshot, contentType: 'image/png' })
-  await panel.getByRole('radio', { name: 'X–Y line', exact: true }).click()
-  await expect(panel.getByRole('button', { name: 'Day', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  )
+  await window.getByRole('button', { name: 'Explore settings', exact: true }).click()
+  await window.getByRole('radio', { name: 'Line', exact: true }).click()
+  await window.getByRole('button', { name: 'Close Explore settings', exact: true }).click()
+  expect((await saved()).selection.keys).toEqual(['day'])
+  await panel.getByRole('button', { name: 'Day area', exact: true }).first().click()
   for (const name of ['Dawn', 'Day', 'Dusk', 'Night']) {
     const area = panel.getByRole('button', { name: `${name} area`, exact: true }).first()
     await area.click()
@@ -221,41 +213,54 @@ test('real IPC agrees on solar bins and filtering; shared mode/selection survive
     expect((await saved()).selection.keys).toEqual([])
   }
   expect((await saved()).selection.keys).toEqual([])
-  await panel.getByRole('button', { name: 'Day', exact: true }).click()
-  await panel.getByRole('radio', { name: 'Polar', exact: true }).click()
+  await panel.getByRole('button', { name: 'Day area', exact: true }).first().click()
+  await window.getByRole('button', { name: 'Explore settings', exact: true }).click()
+  await window.getByRole('radio', { name: 'Circular', exact: true }).click()
+  await window.getByRole('button', { name: 'Close Explore settings', exact: true }).click()
   await expect(circle).toHaveAttribute(
     'data-selected-ranges',
     JSON.stringify([{ start: 7, end: 17 }])
   )
 
   await window.getByRole('link', { name: 'Media', exact: true }).click()
-  await expect(window.getByRole('button', { name: 'Solar', exact: true })).toHaveAttribute(
-    'aria-pressed',
+  await expect(window.getByRole('radio', { name: 'Solar', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true'
   )
-  await expect(window.getByRole('button', { name: 'Dawn', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'false'
+  // Media starts unfiltered; Explore's selected Day period must not leak into it.
+  await expect(window.getByTestId('time-filter-circle')).toHaveAttribute(
+    'data-selected-ranges',
+    JSON.stringify([{ start: 0, end: 24 }])
   )
+  expect(await mediaSaved()).toBeNull()
   await window.evaluate(() => {
     window.location.hash =
       '#/study/solar/media?species=Vulpes+vulpes&deployment=d&sort=oldest&from=2024-06-17T00%3A00%3A00Z&to=2024-07-01T00%3A00%3A00Z'
   })
   const otherFilters = await window.evaluate(() => window.location.hash)
-  await window.getByRole('button', { name: 'Clock', exact: true }).click()
+  await window.getByRole('radio', { name: 'Clock', exact: true }).click()
   expect(await window.evaluate(() => window.location.hash)).toBe(otherFilters)
-  expect((await saved()).mode).toBe('clock')
-  expect((await saved()).selection.keys).toEqual([])
+  expect((await mediaSaved()).mode).toBe('clock')
+  expect((await mediaSaved()).selection.keys).toEqual([])
+  expect((await saved()).mode).toBe('solar')
+  expect((await saved()).selection.keys).toEqual(['day'])
   await window.getByRole('link', { name: 'Explore', exact: true }).click()
-  await expect(window.getByRole('button', { name: 'Clock', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true'
+  await expect(circle).toHaveAttribute(
+    'data-selected-ranges',
+    JSON.stringify([{ start: 7, end: 17 }])
   )
   await window.reload()
-  await expect(window.getByRole('button', { name: 'Clock', exact: true })).toHaveAttribute(
-    'aria-pressed',
+  await expect(circle).toHaveAttribute(
+    'data-selected-ranges',
+    JSON.stringify([{ start: 7, end: 17 }])
+  )
+  await window.getByRole('button', { name: 'Explore settings', exact: true }).click()
+  await expect(window.getByRole('radio', { name: 'Solar', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true'
   )
+  await window.getByRole('radio', { name: 'Clock', exact: true }).click()
+  await window.getByRole('button', { name: 'Close Explore settings', exact: true }).click()
   await expect(window.getByRole('button', { name: 'Dawn', exact: true })).toHaveCount(0)
   const clockCircle = window.getByTestId('time-filter-circle')
   await expect(clockCircle.locator('text')).toHaveText(['0h', '6h', '12h', '18h'])
