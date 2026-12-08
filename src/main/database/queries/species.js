@@ -75,7 +75,8 @@ export async function getSpeciesDistribution(dbPath) {
 
 /**
  * Get species distribution data grouped by media for sequence-aware counting.
- * Returns one row per (species, media) combination with the count of observations.
+ * Returns one row per (species, media) combination with the sum of individual counts.
+ * Missing counts contribute one, matching per-detection model observations.
  * Used by the frontend to calculate sequence-aware species counts by:
  * 1. Grouping media into sequences based on timestamp proximity
  * 2. Taking the MAX count of each species within each sequence
@@ -101,7 +102,7 @@ export async function getSpeciesDistributionByMedia(dbPath, bbox = null, require
         deploymentID: media.deploymentID,
         eventID: observations.eventID,
         fileMediatype: media.fileMediatype,
-        count: count(observations.observationID).as('count')
+        count: sql`SUM(COALESCE(${observations.count}, 1))`.as('count')
       })
       .from(observations)
       .innerJoin(media, eq(observations.mediaID, media.mediaID))
@@ -235,20 +236,20 @@ export async function getSequenceAwareSpeciesCountsSQL(
               WHEN is_video = 1 OR LAG(is_video) OVER w = 1 THEN 1
               WHEN deploymentID IS NULL OR LAG(deploymentID) OVER w IS NULL THEN 1
               WHEN deploymentID != LAG(deploymentID) OVER w THEN 1
-              WHEN (julianday(ts) - julianday(LAG(ts) OVER w)) * 86400 > ? THEN 1
+              WHEN ROUND((julianday(ts) - julianday(LAG(ts) OVER w)) * 86400000) > ? * 1000 THEN 1
               ELSE 0 END AS is_new
               FROM valid_media
-              WINDOW w AS (ORDER BY ts, mediaID)
+              WINDOW w AS (PARTITION BY deploymentID ORDER BY ts, mediaID)
           ),
           sequenced AS (
-            SELECT mediaID,
-                   SUM(is_new) OVER (ORDER BY ts, mediaID ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
+            SELECT mediaID, deploymentID,
+                   SUM(is_new) OVER (PARTITION BY deploymentID ORDER BY ts, mediaID ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
               FROM marked
           ),
           species_sequences AS (
-            SELECT ms.scientificName, s.seq_id
+            SELECT ms.scientificName, s.deploymentID, s.seq_id
               FROM sequenced s INNER JOIN media_species ms ON s.mediaID = ms.mediaID
-              GROUP BY ms.scientificName, s.seq_id
+              GROUP BY ms.scientificName, s.deploymentID, s.seq_id
           ),
           null_species_media AS (
             SELECT scientificName, mediaID
@@ -316,7 +317,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
                    o.eventID AS eventID,
                    m.mediaID AS mediaID,
                    m.timestamp AS timestamp,
-                   COUNT(o.observationID) AS cnt
+                   SUM(COALESCE(o.count, 1)) AS cnt
               FROM observations o
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
@@ -360,9 +361,8 @@ export async function getSequenceAwareSpeciesCountsSQL(
         )
         .all(...bboxParams)
     } else {
-      // Per-media N obs. counts species/media groups; N ind. intentionally
-      // keeps COUNT(observationID), not observations.count (the retained
-      // Camtrap DP aggregate-count caveat documented in the Explore spec).
+      // Per-media N obs. counts species/media groups; N ind. sums numeric
+      // counts (model detections already store count = 1).
       rows = sqlite
         .prepare(
           isObservations
@@ -380,7 +380,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
             `
             : `
               SELECT o.scientificName AS scientificName,
-                     COUNT(o.observationID) AS count
+                     SUM(COALESCE(o.count, 1)) AS count
                 FROM observations o
                 INNER JOIN media m ON o.mediaID = m.mediaID
                 ${bboxJoin}
@@ -425,13 +425,12 @@ export async function getSequenceAwareSpeciesCountsSQL(
  *  - rows with null m.timestamp are skipped (JS treats them as "no week"
  *    and continues).
  *  - gapSeconds === 0          → per-(species, week, eventID) take MAX of
- *                                per-media obs count, SUM by (species, week).
+ *                                per-media individual count, SUM by (species, week).
  *                                Media with null/empty eventID become their
  *                                own single-media event via COALESCE.
  *  - null / undefined / ≤ 0
  *    (not positive)            → "each media is its own sequence": MAX
- *                                reduces to obs count per media, SUM
- *                                reduces to COUNT(observationID).
+ *                                reduces to individual count per media, summed by week.
  *  - gapSeconds > 0            → N ind. returns null for its established JS
  *                                fallback; N obs. uses SQL sequence windows.
  *
@@ -508,21 +507,21 @@ export async function getSequenceAwareTimeseriesSQL(
               WHEN is_video = 1 OR LAG(is_video) OVER w = 1 THEN 1
               WHEN deploymentID IS NULL OR LAG(deploymentID) OVER w IS NULL THEN 1
               WHEN deploymentID != LAG(deploymentID) OVER w THEN 1
-              WHEN (julianday(ts) - julianday(LAG(ts) OVER w)) * 86400 > ? THEN 1
+              WHEN ROUND((julianday(ts) - julianday(LAG(ts) OVER w)) * 86400000) > ? * 1000 THEN 1
               ELSE 0 END AS is_new
               FROM valid_media
-              WINDOW w AS (PARTITION BY weekStart ORDER BY ts, mediaID)
+              WINDOW w AS (PARTITION BY weekStart, deploymentID ORDER BY ts, mediaID)
           ),
           sequenced AS (
-            SELECT mediaID, weekStart,
-                   SUM(is_new) OVER (PARTITION BY weekStart ORDER BY ts, mediaID
+            SELECT mediaID, weekStart, deploymentID,
+                   SUM(is_new) OVER (PARTITION BY weekStart, deploymentID ORDER BY ts, mediaID
                                      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
               FROM marked
           ),
           species_sequences AS (
-            SELECT ms.scientificName, s.weekStart, s.seq_id
+            SELECT ms.scientificName, s.weekStart, s.deploymentID, s.seq_id
               FROM sequenced s INNER JOIN media_species ms ON s.mediaID = ms.mediaID
-              GROUP BY ms.scientificName, s.weekStart, s.seq_id
+              GROUP BY ms.scientificName, s.weekStart, s.deploymentID, s.seq_id
           )
           SELECT scientificName, weekStart, COUNT(*) AS count
             FROM species_sequences
@@ -562,7 +561,7 @@ export async function getSequenceAwareTimeseriesSQL(
             SELECT o.scientificName AS scientificName,
                    COALESCE(NULLIF(o.eventID, ''), 'solo:' || o.mediaID) AS event_key,
                    date(substr(m.localTimestamp, 1, 10), 'weekday 0', '-7 days') AS weekStart,
-                   COUNT(*) AS media_count
+                   SUM(COALESCE(o.count, 1)) AS media_count
               FROM observations o
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
@@ -610,7 +609,7 @@ export async function getSequenceAwareTimeseriesSQL(
             : `
               SELECT o.scientificName AS scientificName,
                      date(substr(m.localTimestamp, 1, 10), 'weekday 0', '-7 days') AS weekStart,
-                     COUNT(o.observationID) AS count
+                     SUM(COALESCE(o.count, 1)) AS count
                 FROM observations o
                 INNER JOIN media m ON o.mediaID = m.mediaID
                 ${bboxJoin}
@@ -689,7 +688,7 @@ export async function getSpeciesTimeseriesByMedia(
           eventID: observations.eventID,
           fileMediatype: media.fileMediatype,
           weekStart: weekStartColumn,
-          count: count(observations.observationID).as('count')
+          count: sql`SUM(COALESCE(${observations.count}, 1))`.as('count')
         })
         .from(observations)
         .innerJoin(media, eq(observations.mediaID, media.mediaID))
@@ -868,7 +867,7 @@ export async function getSpeciesHeatmapDataByMedia(
         latitude: deployments.latitude,
         longitude: deployments.longitude,
         locationName: deployments.locationName,
-        count: count(observations.observationID).as('count')
+        count: sql`SUM(COALESCE(${observations.count}, 1))`.as('count')
       })
       .from(observations)
       .innerJoin(media, eq(observations.mediaID, media.mediaID))
@@ -902,12 +901,11 @@ export async function getSpeciesHeatmapDataByMedia(
  * Three internal paths keyed on gapSeconds (semantics mirror
  * calculateSequenceAwareHeatmap → calculateSequenceAwareSpeciesCounts):
  *  - gapSeconds > 0       → time-gap grouping via window functions.
- *                           Sequences form at the (lat, lng) level across ALL
- *                           selected species so an intervening obs at a
- *                           co-located deployment still breaks a sequence
- *                           (matches JS, which groups by location first then
- *                           sequences within). Per (species, seq, lat, lng)
- *                           take MAX of per-media obs count, SUM by
+ *                           Sequences form independently per deployment within
+ *                           each location, across all selected species. Activity
+ *                           at a co-located deployment cannot split an encounter.
+ *                           Per (species, deployment, seq, lat, lng), take MAX
+ *                           of per-media individual count, SUM by
  *                           (species, lat, lng).
  *  - gapSeconds === 0     → eventID grouping, per-species. Media without
  *                           eventID become their own event via
@@ -916,13 +914,11 @@ export async function getSpeciesHeatmapDataByMedia(
  *                           null_totals branch.
  *  - null / undefined / ≤ 0
  *    (not positive)       → each media its own sequence →
- *                           COUNT(observationID) per (species, lat, lng).
+ *                           sum of individual counts per (species, lat, lng).
  *
- * Window-path ordering is (timestamp, mediaID) — deterministic. Tied
- * timestamps at the same location can produce off-by-±1-2 counts vs the
- * JS path (which inherits SQLite's non-deterministic tied-row order);
- * validated against 19 local studies: all per-media and eventID paths are
- * byte-exact, window-path maxDiff is 2 on the worst-case study.
+ * Window ordering within a deployment is (timestamp, mediaID), matching JS.
+ * Round SQLite's floating-point time differences to milliseconds so frames
+ * exactly on the gap threshold stay in the same sequence, as they do in JS.
  *
  * BLANK_SENTINEL in speciesNames → returns null, caller falls back to the
  * JS path. The current heatmap JS path doesn't handle blanks either, but
@@ -1016,7 +1012,7 @@ export async function getSequenceAwareHeatmapSQL(
   try {
     let rows
     if (isPositiveGap) {
-      // Sequencing at (lat, lng) level across all selected species. Null-ts
+      // Sequence each deployment independently across selected species. Null-ts
       // media are excluded from the window (LAG can't order them) and
       // contribute via null_totals when includeNullTimestamps.
       const mediaFilter = buildDateHourFilter('m.timestamp')
@@ -1035,7 +1031,7 @@ export async function getSequenceAwareHeatmapSQL(
       const sql = `
         WITH media_obs AS (
           SELECT o.mediaID AS mediaID, o.scientificName AS scientificName,
-                 COUNT(*) AS obs_count
+                 SUM(COALESCE(o.count, 1)) AS obs_count
             FROM observations o
             WHERE o.scientificName IN (${speciesPlaceholders})
             GROUP BY o.scientificName, o.mediaID
@@ -1060,23 +1056,23 @@ export async function getSequenceAwareHeatmapSQL(
             WHEN deploymentID IS NULL THEN 1
             WHEN LAG(deploymentID) OVER w IS NULL THEN 1
             WHEN deploymentID != LAG(deploymentID) OVER w THEN 1
-            WHEN (julianday(ts) - julianday(LAG(ts) OVER w)) * 86400 > ? THEN 1
+            WHEN ROUND((julianday(ts) - julianday(LAG(ts) OVER w)) * 86400000) > ? * 1000 THEN 1
             ELSE 0
           END AS is_new FROM media_info
-          WINDOW w AS (PARTITION BY latitude, longitude ORDER BY ts, mediaID)
+          WINDOW w AS (PARTITION BY latitude, longitude, deploymentID ORDER BY ts, mediaID)
         ),
         sequenced AS (
-          SELECT mediaID, latitude, longitude, locationName,
-                 SUM(is_new) OVER (PARTITION BY latitude, longitude ORDER BY ts, mediaID
+          SELECT mediaID, latitude, longitude, locationName, deploymentID,
+                 SUM(is_new) OVER (PARTITION BY latitude, longitude, deploymentID ORDER BY ts, mediaID
                                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
             FROM marked
         ),
         per_seq_sp_loc AS (
-          SELECT mo.scientificName, s.latitude, s.longitude, s.seq_id,
+          SELECT mo.scientificName, s.latitude, s.longitude, s.deploymentID, s.seq_id,
                  ${isObservations ? '1' : 'MAX(mo.obs_count)'} AS max_count,
                  MAX(s.locationName) AS locationName
             FROM sequenced s INNER JOIN media_obs mo ON s.mediaID = mo.mediaID
-            GROUP BY mo.scientificName, s.latitude, s.longitude, s.seq_id
+            GROUP BY mo.scientificName, s.latitude, s.longitude, s.deploymentID, s.seq_id
         ),
         valid_totals AS (
           SELECT scientificName, latitude, longitude,
@@ -1091,7 +1087,7 @@ export async function getSequenceAwareHeatmapSQL(
         null_totals AS (
           SELECT o.scientificName,
                  d.latitude, d.longitude, MAX(d.locationName) AS locationName,
-                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'COUNT(o.observationID)'} AS count
+                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'SUM(COALESCE(o.count, 1))'} AS count
             FROM observations o
             INNER JOIN media m ON o.mediaID = m.mediaID
             INNER JOIN deployments d ON m.deploymentID = d.deploymentID
@@ -1125,7 +1121,7 @@ export async function getSequenceAwareHeatmapSQL(
                    COALESCE(NULLIF(o.eventID, ''), 'solo:' || o.mediaID) AS event_key,
                    m.timestamp AS ts,
                    d.latitude, d.longitude, d.locationName,
-                   COUNT(*) AS media_count
+                   SUM(COALESCE(o.count, 1)) AS media_count
               FROM observations o
               INNER JOIN media m ON o.mediaID = m.mediaID
               INNER JOIN deployments d ON m.deploymentID = d.deploymentID
@@ -1171,15 +1167,14 @@ export async function getSequenceAwareHeatmapSQL(
         )
         .all(...regularSpecies, ...obsFilter.params)
     } else {
-      // Per-media N obs. counts one species/media group; N ind. keeps the
-      // current observation-row magnitude.
+      // Per-media N obs. counts one species/media group; N ind. sums count weights.
       const obsFilter = buildDateHourFilter('m.timestamp')
       rows = sqlite
         .prepare(
           `
           SELECT o.scientificName AS scientificName,
                  d.latitude, d.longitude, MAX(d.locationName) AS locationName,
-                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'COUNT(o.observationID)'} AS count
+                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'SUM(COALESCE(o.count, 1))'} AS count
             FROM observations o
             INNER JOIN media m ON o.mediaID = m.mediaID
             INNER JOIN deployments d ON m.deploymentID = d.deploymentID
@@ -1212,12 +1207,12 @@ export async function getSequenceAwareHeatmapSQL(
  * Three internal paths keyed on gapSeconds:
  *  - gapSeconds > 0       → time-gap grouping via window functions.
  *                           LAG(ts/deployment/is_video) + a cumulative SUM
- *                           assigns sequence IDs; sequence breaks on gap >
- *                           threshold, deployment change, or video adjacency.
+ *                           assigns sequence IDs independently per deployment;
+ *                           sequences break on gaps > threshold or video adjacency.
  *  - gapSeconds === 0     → eventID grouping. Media without eventID become
  *                           their own event via COALESCE(..., 'solo:' || m.mediaID).
  *  - null / undefined / ≤ 0
- *    (not positive)       → each media its own sequence → COUNT(observationID)
+ *    (not positive)       → each media its own sequence → sum of individual counts
  *                           per (species, hour).
  *
  * Raw clock activity filters and groups by camera-local wall time, including
@@ -1287,14 +1282,15 @@ export async function getSequenceAwareDailyActivitySQL(
 
   try {
     let rows
-    if (isPositiveGap && isObservations) {
+    if (isPositiveGap) {
       rows = sqlite
         .prepare(
           `
           WITH media_species AS (
             SELECT o.scientificName, m.mediaID, m.deploymentID, ${timeExpression} AS ts,
                    ${hourExpression} AS hour,
-                   CASE WHEN m.fileMediatype LIKE 'video/%' THEN 1 ELSE 0 END AS is_video
+                   CASE WHEN m.fileMediatype LIKE 'video/%' THEN 1 ELSE 0 END AS is_video,
+                   SUM(COALESCE(o.count, 1)) AS media_count
               FROM observations o
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
@@ -1314,79 +1310,25 @@ export async function getSequenceAwareDailyActivitySQL(
               WHEN is_video = 1 OR LAG(is_video) OVER w = 1 THEN 1
               WHEN deploymentID IS NULL OR LAG(deploymentID) OVER w IS NULL THEN 1
               WHEN deploymentID != LAG(deploymentID) OVER w THEN 1
-              WHEN (julianday(ts) - julianday(LAG(ts) OVER w)) * 86400 > ? THEN 1
+              WHEN ROUND((julianday(ts) - julianday(LAG(ts) OVER w)) * 86400000) > ? * 1000 THEN 1
               ELSE 0 END AS is_new
               FROM valid_media
-              WINDOW w AS (ORDER BY ts, mediaID)
+              WINDOW w AS (PARTITION BY deploymentID ORDER BY ts, mediaID)
           ),
           sequenced AS (
-            SELECT mediaID, hour,
-                   SUM(is_new) OVER (ORDER BY ts, mediaID
+            SELECT mediaID, hour, deploymentID,
+                   SUM(is_new) OVER (PARTITION BY deploymentID ORDER BY ts, mediaID
                                      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
               FROM marked
           ),
           species_sequence_hours AS (
-            SELECT ms.scientificName, s.hour, s.seq_id
+            SELECT ms.scientificName, s.hour, s.deploymentID, s.seq_id,
+                   ${isObservations ? '1' : 'MAX(ms.media_count)'} AS max_count
               FROM sequenced s INNER JOIN media_species ms ON s.mediaID = ms.mediaID
-              GROUP BY ms.scientificName, s.hour, s.seq_id
-          )
-          SELECT scientificName, hour, COUNT(*) AS count
-            FROM species_sequence_hours
-            GROUP BY scientificName, hour
-            ORDER BY hour
-        `
-        )
-        .all(...regularSpecies, startDate, endDate, ...bboxParams, gapSeconds)
-    } else if (isPositiveGap) {
-      rows = sqlite
-        .prepare(
-          `
-          WITH per_media AS (
-            SELECT o.scientificName AS scientificName,
-                   m.mediaID AS mediaID,
-                   m.deploymentID AS deploymentID,
-                   ${timeExpression} AS ts,
-                   ${hourExpression} AS hour,
-                   CASE WHEN m.fileMediatype LIKE 'video/%' THEN 1 ELSE 0 END AS is_video,
-                   COUNT(*) AS media_count
-              FROM observations o
-              INNER JOIN media m ON o.mediaID = m.mediaID
-              ${bboxJoin}
-              WHERE o.scientificName IN (${speciesPlaceholders})
-                AND ${timeClause}
-                ${bboxClause}
-                ${solar ? 'AND solar_hours(m.timestamp, d.latitude, d.longitude) IS NOT NULL' : ''}
-                ${effortClause}
-              GROUP BY o.scientificName, o.mediaID
-          ),
-          marked AS (
-            SELECT *,
-              CASE
-                WHEN LAG(mediaID) OVER w IS NULL THEN 1
-                WHEN is_video = 1 THEN 1
-                WHEN LAG(is_video) OVER w = 1 THEN 1
-                WHEN deploymentID IS NULL THEN 1
-                WHEN LAG(deploymentID) OVER w IS NULL THEN 1
-                WHEN deploymentID != LAG(deploymentID) OVER w THEN 1
-                WHEN (julianday(ts) - julianday(LAG(ts) OVER w)) * 86400 > ? THEN 1
-                ELSE 0
-              END AS is_new
-              FROM per_media
-              WINDOW w AS (PARTITION BY scientificName ORDER BY ts, mediaID)
-          ),
-          sequenced AS (
-            SELECT scientificName, hour, media_count,
-                   SUM(is_new) OVER (PARTITION BY scientificName ORDER BY ts, mediaID
-                                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seq_id
-              FROM marked
-          ),
-          per_seq_hour AS (
-            SELECT scientificName, hour, seq_id, MAX(media_count) AS max_count
-              FROM sequenced
-              GROUP BY scientificName, hour, seq_id
+              GROUP BY ms.scientificName, s.hour, s.deploymentID, s.seq_id
           )
           SELECT scientificName, hour, SUM(max_count) AS count
-            FROM per_seq_hour
+            FROM species_sequence_hours
             GROUP BY scientificName, hour
             ORDER BY hour
         `
@@ -1400,7 +1342,7 @@ export async function getSequenceAwareDailyActivitySQL(
             SELECT o.scientificName AS scientificName,
                    COALESCE(NULLIF(o.eventID, ''), 'solo:' || o.mediaID) AS event_key,
                    ${hourExpression} AS hour,
-                   COUNT(*) AS media_count
+                   SUM(COALESCE(o.count, 1)) AS media_count
               FROM observations o
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
@@ -1430,7 +1372,7 @@ export async function getSequenceAwareDailyActivitySQL(
           `
           SELECT o.scientificName AS scientificName,
                  ${hourExpression} AS hour,
-                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'COUNT(o.observationID)'} AS count
+                 ${isObservations ? 'COUNT(DISTINCT o.mediaID)' : 'SUM(COALESCE(o.count, 1))'} AS count
             FROM observations o
             INNER JOIN media m ON o.mediaID = m.mediaID
             ${bboxJoin}

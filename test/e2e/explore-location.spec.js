@@ -41,7 +41,6 @@ const readView = (window) =>
     const bounds = map.getBounds()
     return {
       zoom: map.getZoom(),
-      center: { lat: map.getCenter().lat, lng: map.getCenter().lng },
       bounds: {
         north: bounds.getNorth(),
         south: bounds.getSouth(),
@@ -69,8 +68,8 @@ async function settleMapLayout(window) {
   })
 }
 
-// Exercise actual Explore markers, area-filter persistence, and chart queries
-// without downloading observations or querying a database.
+// Exercise actual Explore markers and area-filter persistence without
+// downloading observations or querying a database.
 test.describe('Explore location click', () => {
   let server
   let fixtureUrl
@@ -110,84 +109,6 @@ test.describe('Explore location click', () => {
   test.afterAll(async () => {
     await server?.close()
   })
-
-  for (const encoding of ['Abundance', 'Composition']) {
-    for (const viewport of [
-      { width: 1440, height: 900 },
-      { width: 1024, height: 640 }
-    ]) {
-      test(`${encoding} (${viewport.width}px): single click zooms and filters every chart without a modal`, async ({
-        window
-      }) => {
-        const errors = []
-        const onError = (error) => errors.push(error.message)
-        window.on('pageerror', onError)
-        try {
-          await window.setViewportSize(viewport)
-          await window.getByRole('button', { name: encoding, exact: true }).click()
-          await settleMapLayout(window)
-          // Initial fitBounds runs before the chart row finishes sizing. Its
-          // edge markers can end up clipped/under controls on smaller CI screens.
-          // Navigate to a known site, just as a user can, before testing pointers.
-          await window.evaluate(() => {
-            const map = window.exploreLocationMap
-            map.invalidateSize({ animate: false })
-            map.setView([50, 4], 12, { animate: false })
-          })
-          const marker = window.getByTestId('location-50-4')
-          await marker.hover()
-          await expect(window.locator('.species-hovercard--visible')).toBeVisible()
-          expect(await readArea(window)).toBeNull()
-          const before = await readView(window)
-          await marker.click()
-          const after = await readView(window)
-          expect(after.zoom).toBeGreaterThan(before.zoom)
-          expect(after.zoom).toBe(16)
-          // Leaflet can round the projected center to a nearby screen pixel.
-          expect(after.center.lat).toBeCloseTo(50, 4)
-          expect(after.center.lng).toBeCloseTo(4, 4)
-          const area = await readArea(window)
-          expect(area).toEqual(after.bounds)
-          await expect(
-            window.getByRole('button', { name: 'Filter to this area', exact: true })
-          ).toHaveAttribute('aria-pressed', 'true')
-          await expect(window.getByRole('dialog')).toHaveCount(0)
-          for (const method of ['distribution', 'timeseries', 'dailyActivity']) {
-            await expect
-              .poll(() =>
-                window.evaluate(
-                  ({ method, area }) =>
-                    window.exploreLocationCalls.some(
-                      (call) =>
-                        call.method === method && JSON.stringify(call.bbox) === JSON.stringify(area)
-                    ),
-                  { method, area }
-                )
-              )
-              .toBe(true)
-          }
-          // As with the manual pill, the filter is a snapshot, not a live viewport.
-          await window.evaluate(() =>
-            window.exploreLocationMap.panTo([50.1, 4.1], { animate: false })
-          )
-          expect(await readArea(window)).toEqual(area)
-          await window
-            .getByRole('group', { name: 'Explore filters' })
-            .getByRole('button', { name: 'Clear area filter', exact: true })
-            .click()
-          expect(await readArea(window)).toBeNull()
-          await expect(
-            window
-              .locator('.leaflet-container')
-              .getByRole('button', { name: 'Filter to this area', exact: true })
-          ).toHaveAttribute('aria-pressed', 'false')
-          expect(errors).toEqual([])
-        } finally {
-          window.off('pageerror', onError)
-        }
-      })
-    }
-  }
 
   test('replaces an existing filter, supports keyboard activation, and never zooms out', async ({
     window

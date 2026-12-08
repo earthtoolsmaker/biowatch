@@ -667,6 +667,8 @@ function transformObservationRow(row) {
     return null
   }
 
+  const count = Number.parseInt(row.count, 10)
+
   return {
     observationID,
     mediaID: row.mediaID || row.media_id || null,
@@ -684,7 +686,7 @@ function transformObservationRow(row) {
     observationType: row.observationType || row.observation_type || null,
     commonName: row.commonName || row.common_name || null,
     classificationProbability: parseFloat(row.classificationProbability) || null,
-    count: parseInt(row.count) || null,
+    count: Number.isNaN(count) ? null : count,
     lifeStage: row.lifeStage || row.life_stage || null,
     age: row.age || null,
     sex: row.sex || null,

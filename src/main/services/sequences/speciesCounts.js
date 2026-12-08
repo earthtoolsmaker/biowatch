@@ -53,6 +53,7 @@ export function calculateSequenceAwareSpeciesCounts(
       mediaMap.set(obs.mediaID, {
         mediaID: obs.mediaID,
         timestamp: obs.timestamp,
+        timestampMs: new Date(obs.timestamp).getTime() || 0,
         deploymentID: obs.deploymentID,
         eventID: obs.eventID,
         fileMediatype: obs.fileMediatype
@@ -83,7 +84,17 @@ export function calculateSequenceAwareSpeciesCounts(
     sequences = result.sequences
     nullTimestampMedia = result.nullTimestampMedia
   } else {
-    // Use timestamp-based grouping
+    // Evaluate adjacency within each deployment. A different camera's media
+    // must not interrupt this camera's encounter in the global timeline.
+    // Use mediaID to make equal-timestamp ordering deterministic, as in SQL.
+    mediaArray.sort((left, right) => {
+      const leftDeployment = left.deploymentID ?? ''
+      const rightDeployment = right.deploymentID ?? ''
+      if (leftDeployment !== rightDeployment) return leftDeployment < rightDeployment ? -1 : 1
+      const timeOrder = left.timestampMs - right.timestampMs
+      if (timeOrder) return timeOrder
+      return left.mediaID < right.mediaID ? -1 : left.mediaID > right.mediaID ? 1 : 0
+    })
     const result = groupMediaIntoSequences(mediaArray, gapSeconds, isVideoMedia)
     sequences = result.sequences
     nullTimestampMedia = result.nullTimestampMedia

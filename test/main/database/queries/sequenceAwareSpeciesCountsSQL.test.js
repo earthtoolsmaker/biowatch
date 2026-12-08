@@ -456,6 +456,66 @@ describe('getSequenceAwareSpeciesCountsSQL — parity with JS pipeline', () => {
     assert.deepEqual(observationsSql, [{ scientificName: 'Deer', count: 1 }])
   })
 
+  test('interleaved cameras do not split each other’s 120-second sequences', async () => {
+    const start = DateTime.fromISO('2024-01-01T10:00:00Z')
+    // A → B → A → B → A is one encounter per camera, not five.
+    // The final A frame is outside its 120-second window and starts a third encounter.
+    const captures = [
+      ['d1', 0],
+      ['d2', 10],
+      ['d1', 20],
+      ['d2', 30],
+      ['d1', 40],
+      ['d1', 180]
+    ].map(([deploymentID, seconds], index) => ({
+      mediaID: `m${index}`,
+      deploymentID,
+      timestamp: start.plus({ seconds }),
+      fileMediatype: 'image/jpeg',
+      filePath: `p/m${index}.jpg`,
+      fileName: `m${index}.jpg`,
+      importFolder: 'p',
+      folderName: 'f'
+    }))
+
+    await seed(testDbPath, {
+      deployments: Object.fromEntries(
+        ['d1', 'd2'].map((deploymentID) => [
+          deploymentID,
+          {
+            deploymentID,
+            locationID: deploymentID,
+            deploymentStart: start.startOf('day'),
+            deploymentEnd: start.endOf('day')
+          }
+        ])
+      ),
+      media: Object.fromEntries(captures.map((capture) => [capture.fileName, capture])),
+      observations: captures.map(({ mediaID, deploymentID }) => ({
+        observationID: `o-${mediaID}`,
+        mediaID,
+        deploymentID,
+        scientificName: 'Deer',
+        count: 1
+      }))
+    })
+
+    const expected = [{ scientificName: 'Deer', count: 3 }]
+    const rawRows = await getSpeciesDistributionByMedia(testDbPath)
+    for (const counting of ['individuals', 'observations']) {
+      assert.deepEqual(
+        calculateSequenceAwareSpeciesCounts(rawRows, 120, counting),
+        expected,
+        `JavaScript ${counting} must group each camera independently`
+      )
+    }
+    assert.deepEqual(
+      await getSequenceAwareSpeciesCountsSQL(testDbPath, 120, null, 'observations'),
+      expected,
+      'SQL must preserve separate camera sequences without splitting interleaved frames'
+    )
+  })
+
   test('empty DB returns empty array (gap=null and gap=0)', async () => {
     await createImageDirectoryDatabase(testDbPath)
     const sqlNull = await getSequenceAwareSpeciesCountsSQL(testDbPath, null)

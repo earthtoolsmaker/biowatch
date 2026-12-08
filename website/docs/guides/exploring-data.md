@@ -170,7 +170,7 @@ RAI uses deployment start-to-end duration as camera effort. Partial days remain 
 
 RAI is an encounter-rate index, **not** an estimate of unique animals, population size, density, occupancy, or detection probability. It does not control for camera placement, habitat, species detectability, bait, or camera settings. Prefer standardized within-study comparisons and report the sequence-gap and effort rules with results.
 
-The current N ind. calculation uses the number of observation records on each media item. An aggregate Camtrap DP `observations.count` value stored on one record is not yet expanded, so a single imported record with `count = 5` currently contributes one to N ind. N obs. is unaffected because it only records species presence in the sequence.
+N ind. sums the individual counts recorded for each species on a media item, then takes the largest per-media total within each sequence. Model detections each contribute one; an imported Camtrap DP observation with `count = 5` contributes five. A missing count contributes one, while an explicit zero remains zero. N obs. records species presence in the sequence regardless of group size. Time-gap sequences are formed independently for each deployment, so simultaneous activity at another camera does not split an encounter.
 
 ## Settings
 
