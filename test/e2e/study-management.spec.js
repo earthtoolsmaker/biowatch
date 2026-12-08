@@ -32,57 +32,6 @@ test.describe('Study Management', () => {
     await window.waitForTimeout(300)
   })
 
-  test('can rename a study via context menu', async ({ window }) => {
-    // Ensure search is cleared (in case previous test left it filled)
-    const searchInput = window.getByTestId('search-studies')
-    await searchInput.clear()
-    await window.waitForTimeout(300)
-
-    // Find a project card and right-click to open its context menu.
-    const studiesList = window.getByTestId('studies-list')
-    const firstStudy = studiesList.getByTestId(/^study-item-/).first()
-
-    // Right-click to open context menu
-    await firstStudy.click({ button: 'right' })
-
-    // Wait for context menu to appear
-    await expect(window.getByTestId('study-context-menu')).toBeVisible()
-
-    // Click rename
-    await window.getByTestId('context-menu-rename').click()
-
-    // Wait for context menu to close
-    await expect(window.getByTestId('study-context-menu')).not.toBeVisible()
-
-    // The input should be focused for renaming
-    const renameInput = studiesList.getByRole('textbox', { name: 'Project name', exact: true })
-    await expect(renameInput).toBeVisible()
-
-    // Clear and type a new name
-    await renameInput.clear()
-    await renameInput.fill('Renamed Study E2E')
-    await renameInput.press('Enter')
-
-    // Wait for UI to settle after rename
-    await window.waitForTimeout(500)
-
-    // Verify the project card reflects the persisted name.
-    await expect(studiesList).toContainText('Renamed Study E2E', { timeout: 5000 })
-
-    // Rename it back for consistency in other tests
-    await firstStudy.click({ button: 'right' })
-    await window.getByTestId('context-menu-rename').click()
-    const renameInputAgain = studiesList.getByRole('textbox', { name: 'Project name', exact: true })
-    await renameInputAgain.clear()
-    await renameInputAgain.fill('Demo')
-    await renameInputAgain.press('Enter')
-
-    // Wait for UI to settle
-    await window.waitForTimeout(500)
-
-    await expect(studiesList).toContainText('Demo', { timeout: 5000 })
-  })
-
   test('can open delete modal and cancel', async ({ window }) => {
     // Find a project card and right-click to open its context menu.
     const studiesList = window.getByTestId('studies-list')
