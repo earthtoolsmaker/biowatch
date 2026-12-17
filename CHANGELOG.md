@@ -5,6 +5,24 @@ All notable changes to Biowatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.8] - 2026-12-17
+
+### Added
+
+- **Projects dashboard** with searchable project cards, study previews, and quick access to project creation, renaming, and deletion.
+- **Saved Explore views** per study: save named configurations of species, filters, analysis settings, and layout, then reopen, update, duplicate, rename, or delete them from the sidebar.
+
+### Changed
+
+- **Redesigned study navigation and Explore controls**, with a study sidebar, compact date/time/area filters, a view-settings panel, and resizable map, gallery, and chart sections.
+- **Independent Explore workspaces**: each study's ordinary Explore workspace is remembered across restarts without changing Media filters or study-wide sequence settings. Unsaved edits to named views survive navigation for the current session; save them to keep changes after restarting.
+- Explore starts with its own workspace rather than carrying over the previous shared filters. Existing Media preferences are preserved.
+
+### Fixed
+
+- **Sequence counts stay independent per deployment**: interleaved captures from other cameras, including co-located deployments, no longer split encounters and inflate observation counts or RAI. Frames exactly at the sequence-gap threshold remain in the same sequence.
+- **Individual counts honor imported observation counts** across species totals, maps, timeline, and daily activity instead of counting observation rows. Camtrap DP imports preserve explicit zero counts.
+
 ## [1.9.7] - 2026-11-11
 
 ### Added
@@ -788,6 +806,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Activity heatmaps
 - Overview statistics
 
+[1.9.8]: https://github.com/earthtoolsmaker/biowatch/compare/v1.9.7...v1.9.8
 [1.9.7]: https://github.com/earthtoolsmaker/biowatch/compare/v1.9.6...v1.9.7
 [1.9.6]: https://github.com/earthtoolsmaker/biowatch/compare/v1.9.5...v1.9.6
 [1.9.5]: https://github.com/earthtoolsmaker/biowatch/compare/v1.9.4...v1.9.5
