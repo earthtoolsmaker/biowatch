@@ -66,8 +66,8 @@ function effortAvailability(validated, effortDays) {
   }
 }
 
-function normalizeRaiDistribution(rows, validated) {
-  const effortDays = sumTotalEffort(validated.intervals)
+function normalizeRaiDistribution(rows, validated, timeRange) {
+  const effortDays = sumTotalEffort(validated.intervals, { timeRange })
   const distribution = (rows || [])
     .map((row) => ({
       scientificName: row.scientificName,
@@ -273,14 +273,15 @@ async function run() {
         effectiveGapSeconds,
         bbox,
         metric.counting,
-        needsEffort
+        needsEffort,
+        timeRange
       )
       let result = fast
       if (fast === null) {
         log.warn(
           `${tag} SLOW PATH (gap=${effectiveGapSeconds}): SQL fast-path returned null, dumping rows`
         )
-        const rawData = await getSpeciesDistributionByMedia(dbPath, bbox, needsEffort)
+        const rawData = await getSpeciesDistributionByMedia(dbPath, bbox, needsEffort, timeRange)
         log.info(
           `${tag} loaded ${rawData.length} rows, heap=${heapMb()}MB — starting JS aggregation`
         )
@@ -288,12 +289,16 @@ async function run() {
         log.info(`${tag} aggregation done: ${result.length} species, heap=${heapMb()}MB`)
       }
       if (!needsEffort) return { distribution: result }
-      const validated = validateDeploymentIntervals(await getDeploymentEffortRows(dbPath), { bbox })
+      const validated = validateDeploymentIntervals(await getDeploymentEffortRows(dbPath), {
+        bbox,
+        timeMode:
+          timeRange?.mode === 'solar' && normalizeTimeRange(timeRange).length ? 'solar' : 'clock'
+      })
       if (result.length === 0 && validated.intervals.length === 0) {
         const species = await getDistinctSpecies(dbPath)
         result = species.map((row) => ({ scientificName: row.scientificName, count: 0 }))
       }
-      return normalizeRaiDistribution(result, validated)
+      return normalizeRaiDistribution(result, validated, timeRange)
     }
     case 'timeseries': {
       // SQL returns pre-grouped (species, week, count) rows. Positive-gap

@@ -79,6 +79,7 @@ function validateRequest(request, allowedKeys) {
     if (
       !request.timeRange ||
       Array.isArray(request.timeRange) ||
+      (request.timeRange.ranges !== undefined && !Array.isArray(request.timeRange.ranges)) ||
       typeof request.timeRange !== 'object'
     ) {
       throw new Error('Invalid timeRange')
@@ -141,7 +142,7 @@ export function registerSequencesIPCHandlers() {
       return await handleAnalysis(
         'species-distribution',
         request,
-        ['studyId', 'gapSeconds', 'bbox', 'metric'],
+        ['studyId', 'gapSeconds', 'bbox', 'metric', 'timeRange'],
         async (validated, dbPath) => ({
           data: await runInWorker({ type: 'species-distribution', dbPath, ...validated })
         })

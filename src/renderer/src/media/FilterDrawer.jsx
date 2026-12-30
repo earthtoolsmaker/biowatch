@@ -271,9 +271,12 @@ function toggleInArray(arr, value) {
 
 export default function FilterDrawer({ open, studyId, filters, onChange }) {
   const speciesQuery = useQuery({
-    queryKey: ['mediaFilterSpeciesDistribution', studyId],
+    queryKey: ['mediaFilterSpeciesDistribution', studyId, filters.timeRange],
     queryFn: async () => {
-      const res = await window.api.getSequenceAwareSpeciesDistribution({ studyId })
+      const res = await window.api.getSequenceAwareSpeciesDistribution({
+        studyId,
+        timeRange: filters.timeRange
+      })
       if (res?.error) throw new Error(res.error)
       return (res?.data ?? res)?.distribution
     },

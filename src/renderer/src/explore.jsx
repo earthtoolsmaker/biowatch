@@ -1428,6 +1428,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
       actualStudyId,
       sequenceGap,
       areaFilter,
+      timeRange,
       metric.counting,
       metric.normalization
     ],
@@ -1436,6 +1437,7 @@ export default function Explore({ studyData, studyId, settingsContainer, onClose
         studyId: actualStudyId,
         gapSeconds: sequenceGap,
         bbox: areaFilter,
+        timeRange,
         metric
       })
       if (response.error) throw new Error(response.error)
