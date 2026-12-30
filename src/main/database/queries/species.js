@@ -5,6 +5,7 @@
 import { getDrizzleDb, getStudyDatabase } from '../manager.js'
 import { deployments, media, observations } from '../models.js'
 import {
+  mapColumnsInSQLToAlias,
   eq,
   and,
   desc,
@@ -24,7 +25,8 @@ import log from '../../services/logger.js'
 import { getStudyIdFromPath } from './utils.js'
 import { buildBboxClause } from './bbox.js'
 import { BLANK_SENTINEL } from '../../../shared/constants.js'
-import { normalizeTimeRange } from './sequences.js'
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
+import { buildHourRangeCondition, normalizeTimeRange } from './sequences.js'
 import {
   COUNTING_INDIVIDUALS,
   COUNTING_OBSERVATIONS,
@@ -73,6 +75,19 @@ export async function getSpeciesDistribution(dbPath) {
   }
 }
 
+// Filter captures before grouping so out-of-window counts cannot affect a sequence.
+function distributionTimeFilter(timeRange) {
+  const ranges = normalizeTimeRange(timeRange)
+  if (!ranges.length) return { condition: null, solar: false }
+  const conditions = ranges
+    .map((range) => buildHourRangeCondition(range, timeRange.mode))
+    .filter(Boolean)
+  return {
+    condition: or(...conditions) ?? sql`0`,
+    solar: timeRange.mode === 'solar'
+  }
+}
+
 /**
  * Get species distribution data grouped by media for sequence-aware counting.
  * Returns one row per (species, media) combination with the sum of individual counts.
@@ -85,7 +100,12 @@ export async function getSpeciesDistribution(dbPath) {
  * @param {string} dbPath - Path to the SQLite database
  * @returns {Promise<Array>} - Array of { scientificName, mediaID, timestamp, deploymentID, eventID, fileMediatype, count }
  */
-export async function getSpeciesDistributionByMedia(dbPath, bbox = null, requireEffort = false) {
+export async function getSpeciesDistributionByMedia(
+  dbPath,
+  bbox = null,
+  requireEffort = false,
+  timeRange
+) {
   const startTime = Date.now()
   log.info(`Querying species distribution by media from: ${dbPath}`)
 
@@ -111,6 +131,8 @@ export async function getSpeciesDistributionByMedia(dbPath, bbox = null, require
     // (blank/unclassified/unknown/vehicle). See spec
     // docs/specs/2026-05-04-empty-species-observations-design.md.
     const conditions = [isNotNull(observations.scientificName), ne(observations.scientificName, '')]
+    const { condition, solar } = distributionTimeFilter(timeRange)
+    if (condition) conditions.push(condition)
     if (bbox || requireEffort) {
       query = query.innerJoin(deployments, eq(media.deploymentID, deployments.deploymentID))
     }
@@ -123,7 +145,9 @@ export async function getSpeciesDistributionByMedia(dbPath, bbox = null, require
       conditions.push(sql`julianday(${deployments.deploymentStart}) IS NOT NULL`)
       conditions.push(
         sql`julianday(${deployments.deploymentEnd}) > julianday(${deployments.deploymentStart})`,
-        sql`${deployments.deploymentID} IN (SELECT deploymentID FROM deployments WHERE camera_effort_zone(sourceDeploymentStart, sourceDeploymentEnd, cameraTimeZone) IS NOT NULL)`
+        solar
+          ? sql`1`
+          : sql`${deployments.deploymentID} IN (SELECT deploymentID FROM deployments WHERE camera_effort_zone(sourceDeploymentStart, sourceDeploymentEnd, cameraTimeZone) IS NOT NULL)`
       )
       conditions.push(
         sql`julianday(${media.timestamp}) >= julianday(${deployments.deploymentStart})`
@@ -180,7 +204,8 @@ export async function getSequenceAwareSpeciesCountsSQL(
   gapSeconds,
   bbox = null,
   counting = COUNTING_INDIVIDUALS,
-  requireEffort = false
+  requireEffort = false,
+  timeRange
 ) {
   const metric = normalizeCounting(counting)
   const isObservations = metric === COUNTING_OBSERVATIONS
@@ -195,11 +220,17 @@ export async function getSequenceAwareSpeciesCountsSQL(
   const sqlite = manager.getSqlite()
 
   const { clause: bboxClause, params: bboxParams } = buildBboxClause(bbox, 'd')
+  const { condition, solar } = distributionTimeFilter(timeRange)
+  const time = condition
+    ? new SQLiteSyncDialect().sqlToQuery(mapColumnsInSQLToAlias(condition, 'm'))
+    : null
+  const filterClause = time ? `${bboxClause} AND (${time.sql})` : bboxClause
+  const filterParams = time ? [...bboxParams, ...time.params] : bboxParams
   const bboxJoin =
     bbox || requireEffort ? 'INNER JOIN deployments d ON m.deploymentID = d.deploymentID' : ''
   const effortClause = requireEffort
     ? `AND julianday(m.timestamp) IS NOT NULL
-       AND d.deploymentID IN (SELECT deploymentID FROM deployments WHERE camera_effort_zone(sourceDeploymentStart, sourceDeploymentEnd, cameraTimeZone) IS NOT NULL)
+       ${solar ? '' : 'AND d.deploymentID IN (SELECT deploymentID FROM deployments WHERE camera_effort_zone(sourceDeploymentStart, sourceDeploymentEnd, cameraTimeZone) IS NOT NULL)'}
        AND julianday(d.deploymentStart) IS NOT NULL
        AND julianday(d.deploymentEnd) > julianday(d.deploymentStart)
        AND julianday(m.timestamp) >= julianday(d.deploymentStart)
@@ -221,7 +252,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
               WHERE o.scientificName IS NOT NULL AND o.scientificName != ''
-                ${bboxClause}
+                ${filterClause}
                 ${effortClause}
               GROUP BY o.scientificName, m.mediaID
           ),
@@ -267,7 +298,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
           GROUP BY scientificName ORDER BY count DESC
         `
         )
-        .all(...bboxParams, gapSeconds)
+        .all(...filterParams, gapSeconds)
     } else if (useEventIDPath && isObservations) {
       rows = sqlite
         .prepare(
@@ -278,7 +309,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
               WHERE o.scientificName IS NOT NULL AND o.scientificName != ''
-                ${bboxClause}
+                ${filterClause}
                 ${effortClause}
               GROUP BY o.scientificName, m.mediaID
           ),
@@ -301,7 +332,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
           ) GROUP BY scientificName ORDER BY count DESC
         `
         )
-        .all(...bboxParams)
+        .all(...filterParams)
     } else if (useEventIDPath) {
       // eventID path: per (species, eventID) take MAX(per-media count), SUM by species.
       // Media without eventID contribute as their own single-media "event" via COALESCE.
@@ -322,7 +353,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
               INNER JOIN media m ON o.mediaID = m.mediaID
               ${bboxJoin}
               WHERE o.scientificName IS NOT NULL AND o.scientificName != ''
-                ${bboxClause}
+                ${filterClause}
                 ${effortClause}
               GROUP BY o.scientificName, m.mediaID
           ),
@@ -359,7 +390,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
           GROUP BY scientificName ORDER BY count DESC
         `
         )
-        .all(...bboxParams)
+        .all(...filterParams)
     } else {
       // Per-media N obs. counts species/media groups; N ind. sums numeric
       // counts (model detections already store count = 1).
@@ -373,7 +404,7 @@ export async function getSequenceAwareSpeciesCountsSQL(
                   INNER JOIN media m ON o.mediaID = m.mediaID
                   ${bboxJoin}
                   WHERE o.scientificName IS NOT NULL AND o.scientificName != ''
-                    ${bboxClause}
+                    ${filterClause}
                 ${effortClause}
                   GROUP BY o.scientificName, m.mediaID
               ) GROUP BY scientificName ORDER BY count DESC
@@ -385,13 +416,13 @@ export async function getSequenceAwareSpeciesCountsSQL(
                 INNER JOIN media m ON o.mediaID = m.mediaID
                 ${bboxJoin}
                 WHERE o.scientificName IS NOT NULL AND o.scientificName != ''
-                  ${bboxClause}
+                  ${filterClause}
                 ${effortClause}
                 GROUP BY o.scientificName
                 ORDER BY count DESC
             `
         )
-        .all(...bboxParams)
+        .all(...filterParams)
     }
 
     const elapsed = Date.now() - startTime
